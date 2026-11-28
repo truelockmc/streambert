@@ -32,7 +32,7 @@ jobs:
       release: ${{ steps.changes.outputs.release }}
       tag: ${{ env.TAG }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
@@ -79,19 +79,19 @@ jobs:
           echo "build=true" >> "$GITHUB_OUTPUT"
           echo "release=true" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         if: steps.changes.outputs.build == 'true'
         with:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         if: steps.changes.outputs.build == 'true'
         with:
           log-accepted-android-sdk-licenses: false
           packages: platforms;android-35 build-tools;35.0.0
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
         if: steps.changes.outputs.build == 'true'
 
       - name: Build debug APK
@@ -101,7 +101,7 @@ jobs:
 
       - name: Upload debug APK
         if: steps.changes.outputs.build == 'true' && steps.changes.outputs.release != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: streambert-android-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
@@ -126,7 +126,7 @@ jobs:
 
       - name: Upload signed APK
         if: steps.changes.outputs.release == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: streambert-android-release
           path: android/Streambert-Android-*.apk
@@ -142,7 +142,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.build.outputs.tag }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: streambert-android-release
 
