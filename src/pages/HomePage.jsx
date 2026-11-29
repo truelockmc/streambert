@@ -48,7 +48,6 @@ export default function HomePage({
   onMarkUnwatched,
   history,
   saved,
-  completed,
   apiKey,
 }) {
   const { t } = useTranslation();
@@ -64,7 +63,10 @@ export default function HomePage({
 
   const [viewMode] = useState(() => loadHomeViewMode());
 
-  const showIds = useMemo(() => recentShowIds(history, saved, completed).join(","), [history, saved, completed]);
+  const showIds = useMemo(
+    () => recentShowIds({ continueWatching: inProgress, saved, history, progress, watched }).join(","),
+    [inProgress, saved, history, progress, watched],
+  );
   const newEpisodes = useMemo(
     () => filterNewEpisodes(latestEpisodes, inProgress, watched),
     [latestEpisodes, inProgress, watched],

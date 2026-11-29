@@ -1114,7 +1114,6 @@ export default function App() {
                 onMarkUnwatched={markUnwatched}
                 history={history}
                 saved={saved}
-                completed={completed}
                 apiKey={apiKey}
               />
             )}

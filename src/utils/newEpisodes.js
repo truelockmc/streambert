@@ -1,4 +1,5 @@
 import { buildAnilistSeasons, fetchAnilistData, fetchEpisodeGroup, getTmdbLanguage, isAnimeContent, tmdbFetch } from "./api";
+import { FINISHED_PERCENT } from "./continueWatching";
 import { EPISODE_GROUP_IDS, buildEpisodeGroupMap, findAnilistEpisode } from "./episodeMappings";
 
 const CACHE_KEY = "streambert_newEpisodesCache";
@@ -6,11 +7,26 @@ const CACHE_TTL = 6 * 60 * 60 * 1000;
 const LOOKUP_TIMEOUT = 8000;
 const DAY = 24 * 60 * 60 * 1000;
 
-export function recentShowIds(history, saved, completed) {
+const CAUGHT_UP_DAYS = 30;
+
+// Shows the user is following: the ones in Continue Watching, the ones on
+// their Watchlist, and the ones they caught up on recently (the latest
+// episode they played is finished and was played in the last 30 days).
+// Older watch history and the Completed list don't count.
+export function recentShowIds({ continueWatching, saved, history = [], progress = {}, watched = {}, now = Date.now() }) {
+  const caughtUp = [];
+  const seen = new Set();
+  for (const item of history) {
+    if (item.media_type !== "tv" || seen.has(item.id) || item.season == null || item.episode == null) continue;
+    seen.add(item.id);
+    const key = `tv_${item.id}_s${item.season}e${item.episode}`;
+    const finished = watched[key] || progress[key] >= FINISHED_PERCENT;
+    if (finished && now - (item.watchedAt || 0) <= CAUGHT_UP_DAYS * DAY) caughtUp.push(item);
+  }
   const items = [
-    ...history,
+    ...continueWatching,
+    ...caughtUp,
     ...Object.values(saved).reverse(),
-    ...Object.values(completed).reverse(),
   ];
   const shows = new Map();
   for (const item of items) {
