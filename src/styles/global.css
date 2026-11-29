@@ -3425,10 +3425,6 @@ body.tv-remote .gamepad-focused {
     justify-content: center;
 }
 
-.carousel-wrapper--episodes {
-    height: calc(var(--carousel-card, 170px) * 1.5 + 78px);
-}
-
 /* Directional slide animation on auto-cycle */
 @keyframes carouselSlideInFwd {
     from {
@@ -3637,13 +3633,6 @@ body.tv-remote .gamepad-focused {
     font-size: 12px;
     color: var(--text2);
     align-items: center;
-}
-
-.carousel-info__episode {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .carousel-info__type {
