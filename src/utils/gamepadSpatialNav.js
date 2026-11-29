@@ -30,9 +30,14 @@ function isVisible(el) {
   if (style.visibility === "hidden" || style.display === "none") return false;
   if (el.offsetParent === null && style.position !== "fixed") return false;
   const rect = el.getBoundingClientRect();
-  if (rect.width === 0 && rect.height === 0) return false;
-  // Allow a little overscroll so off-screen-but-scrollable items still count.
-  return rect.bottom > -80 && rect.top < window.innerHeight + 80;
+  // Items scrolled out of view still count: moving to one scrolls it into
+  // view, which is the only way a remote can reach the rest of a long page.
+  return rect.width > 0 || rect.height > 0;
+}
+
+function isOnScreen(el) {
+  const rect = el.getBoundingClientRect();
+  return rect.bottom > 0 && rect.top < window.innerHeight;
 }
 
 const CLICKABLE_CURSORS = new Set(["pointer", "grab"]);
@@ -157,9 +162,10 @@ export function dismissActiveOverlay() {
 
 function pickInitial(candidates) {
   if (candidates.length === 0) return null;
+  const onScreen = candidates.filter(isOnScreen);
   let best = null;
   let bestScore = Infinity;
-  for (const el of candidates) {
+  for (const el of onScreen.length ? onScreen : candidates) {
     const r = el.getBoundingClientRect();
     const score = Math.max(0, r.top) * 2 + Math.max(0, r.left);
     if (score < bestScore) {
@@ -187,8 +193,34 @@ export function moveGamepadFocus(direction) {
     return;
   }
 
-  const best = pickInDirection(from, candidates, direction);
+  const best = pickFocusTarget(from, candidates, direction);
   if (best) setGamepadFocus(best);
+  else if (direction === "up" || direction === "down") scrollPage(from, direction);
+}
+
+const inSidebar = (el) => !!el.closest?.(".sidebar");
+
+// Up/Down stays in the sidebar or in the page it started in: the sidebar runs
+// the full height of the screen, so otherwise Down at the bottom of the page
+// (or above a part without buttons) would jump into it. Left/Right still
+// move between them.
+export function pickFocusTarget(from, candidates, direction) {
+  if (direction !== "up" && direction !== "down") return pickInDirection(from, candidates, direction);
+  const sidebar = inSidebar(from);
+  return pickInDirection(from, candidates.filter((el) => inSidebar(el) === sidebar), direction);
+}
+
+// Nothing further up/down to focus: scroll instead, so text below the last
+// button (or above the first) can still be read.
+function scrollPage(from, direction) {
+  let el = from.parentElement;
+  while (el && el !== document.body) {
+    const { overflowY } = getComputedStyle(el);
+    if (/(auto|scroll)/.test(overflowY) && el.scrollHeight > el.clientHeight) break;
+    el = el.parentElement;
+  }
+  const target = el && el !== document.body ? el : document.scrollingElement;
+  target?.scrollBy({ top: (direction === "down" ? 1 : -1) * window.innerHeight * 0.6, behavior: "smooth" });
 }
 
 // The candidate nearest to `from` in the pressed direction, or null.

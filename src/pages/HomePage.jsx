@@ -387,12 +387,9 @@ export default function HomePage({
             (ageLimitSetting == null || ratingsMap[`tv_${item.id}`]) && !itemRestricted(item),
           );
           if (items.length === 0) return null;
-          const title = t("home.rows.newEpisodes");
-          if (viewMode === "list") return renderList(id, title, null, items);
-          return (
-            <TrendingCarousel key={id} items={items} title={title} onSelect={onSelect}
-              ratingsMap={enrichedRatingsMap} />
-          );
+          // Always a row of cards like Continue Watching, so every new
+          // episode is visible at once (a carousel shows one at a time).
+          return renderList(id, t("home.rows.newEpisodes"), null, items);
         }
 
         if (id === "recommended") {
