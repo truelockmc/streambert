@@ -30,6 +30,7 @@ jobs:
       FORCE: ${{ inputs.force || false }}
     outputs:
       release: ${{ steps.changes.outputs.release }}
+      reuse: ${{ steps.changes.outputs.reuse }}
       tag: ${{ env.TAG }}
     steps:
       - uses: actions/checkout@v7
@@ -68,7 +69,8 @@ jobs:
                 exit 0
               fi
               if git diff --quiet "refs/tags/$previous" "$ref" -- android/; then
-                echo "::notice::android/ unchanged since published APK $previous, no APK for $TAG"
+                echo "::notice::android/ unchanged since published APK $previous, attaching that APK to $TAG"
+                echo "reuse=$previous" >> "$GITHUB_OUTPUT"
                 exit 0
               else
                 status=$?
@@ -152,3 +154,27 @@ jobs:
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes ||
             gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null
           gh release upload "$TAG" "Streambert-Android-$TAG.apk" --repo "$GITHUB_REPOSITORY" --clobber
+
+  # android/ didn't change, so no new APK is built. The latest APK is attached
+  # to this release too, under its own version's name, so every release page
+  # has the Android app. The app only treats "Streambert-Android-<this tag>.apk"
+  # as an update, so this doesn't prompt anyone to reinstall the same APK.
+  reuse:
+    needs: build
+    if: needs.build.outputs.reuse != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.build.outputs.tag }}
+      APK: Streambert-Android-${{ needs.build.outputs.reuse }}.apk
+      FROM: ${{ needs.build.outputs.reuse }}
+    steps:
+      - name: Attach the latest APK to the release
+        run: |
+          gh release download "$FROM" --repo "$GITHUB_REPOSITORY" --pattern "$APK"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes ||
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null
+          gh release upload "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --clobber
