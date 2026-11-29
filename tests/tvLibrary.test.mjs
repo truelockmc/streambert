@@ -41,16 +41,34 @@ test("only the latest episode can appear in Continue Watching", () => {
 });
 
 test("new episodes use the most recent 40 shows and exclude watched or continuing episodes", () => {
-  const history = Array.from({ length: 42 }, (_, id) => ({ id, media_type: "tv", watchedAt: id + 1 }));
+  const continueWatching = Array.from({ length: 42 }, (_, id) => ({ id, media_type: "tv", watchedAt: id + 1 }));
   const saved = { first: { id: 42, media_type: "tv", savedAt: 45 }, movie: { id: 43, media_type: "movie", savedAt: 46 } };
-  const completed = { first: { id: 41, media_type: "tv", savedAt: 44 } };
-  const ids = recentShowIds(history, saved, completed);
+  const ids = recentShowIds({ continueWatching, saved });
   assert.deepEqual(ids, Array.from({ length: 40 }, (_, i) => 42 - i));
 
   const episodes = ["2026-11-14", "2026-11-28", "2026-11-26", "2026-11-25", "2026-11-13", "2026-11-29"]
     .map((airDate, id) => ({ id, season: 1, episode: 2, airDate }));
   const items = filterNewEpisodes(episodes, [{ _pk: "tv_3_s1e2" }], { tv_2_s1e2: true }, new Date(2026, 10, 28));
   assert.deepEqual(items.map(({ id, daysSinceAired }) => [id, daysSinceAired]), [[1, 0], [0, 14]]);
+});
+
+test("new episodes follow Continue Watching, Watchlist and recently caught-up shows only", () => {
+  const day = 24 * 60 * 60 * 1000;
+  const now = Date.parse("2026-11-28T12:00:00Z");
+  const continueWatching = [{ id: 1, media_type: "tv", watchedAt: now - 1 * day }, { id: 9, media_type: "movie", watchedAt: now }];
+  const saved = { tv_2: { id: 2, media_type: "tv", savedAt: now - 5 * day }, tv_1: { id: 1, media_type: "tv", savedAt: now - 9 * day } };
+  const episode = (id, number, daysAgo) => ({ id, media_type: "tv", season: 1, episode: number, watchedAt: now - daysAgo * day });
+  const history = [
+    episode(3, 8, 2), // caught up: latest episode watched 2 days ago
+    episode(4, 5, 3), // caught up: latest episode at 95%
+    episode(5, 2, 4), // only opened, not caught up
+    episode(6, 9, 31), // caught up too long ago
+    episode(4, 4, 6),
+  ];
+  const progress = { tv_4_s1e5: 95, tv_5_s1e2: 30, tv_6_s1e9: 100 };
+  const watched = { tv_3_s1e8: true, tv_6_s1e9: true };
+  assert.deepEqual(recentShowIds({ continueWatching, saved, history, progress, watched, now }), [1, 3, 4, 2]);
+  assert.deepEqual(recentShowIds({ continueWatching: [], saved: {} }), []);
 });
 
 test("latest episodes share a six-hour device cache and saved Home layouts append the new row", async (t) => {
