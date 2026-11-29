@@ -8,6 +8,7 @@ import { useRatings, getRatingForItem } from "../utils/useRatings";
 import { isRestricted } from "../utils/ageRating";
 import { storage } from "../utils/storage";
 import { loadHomeLayout, loadHomeViewMode } from "../utils/homeLayout";
+import { filterNewEpisodes, loadLatestEpisodes, recentShowIds } from "../utils/newEpisodes";
 
 /**
  * Extract up to `count` unique, recently watched items from the user's
@@ -46,6 +47,8 @@ export default function HomePage({
   onMarkWatched,
   onMarkUnwatched,
   history,
+  saved,
+  completed,
   apiKey,
 }) {
   const { t } = useTranslation();
@@ -53,6 +56,7 @@ export default function HomePage({
 
   const [recommendedItems, setRecommendedItems] = useState([]);
   const [topRatedItems, setTopRatedItems] = useState([]);
+  const [latestEpisodes, setLatestEpisodes] = useState([]);
 
   // Load layout config (order + visibility) once on mount
   const [layout] = useState(() => loadHomeLayout());
@@ -60,16 +64,23 @@ export default function HomePage({
 
   const [viewMode] = useState(() => loadHomeViewMode());
 
+  const showIds = useMemo(() => recentShowIds(history, saved, completed).join(","), [history, saved, completed]);
+  const newEpisodes = useMemo(
+    () => filterNewEpisodes(latestEpisodes, inProgress, watched),
+    [latestEpisodes, inProgress, watched],
+  );
+
   // All items for batch ratings fetch
   const allItems = useMemo(
     () => [
       ...inProgress,
+      ...newEpisodes,
       ...trending.map((i) => ({ ...i, media_type: "movie" })),
       ...trendingTV.map((i) => ({ ...i, media_type: "tv" })),
       ...recommendedItems,
       ...topRatedItems,
     ],
-    [inProgress, trending, trendingTV, recommendedItems, topRatedItems],
+    [inProgress, newEpisodes, trending, trendingTV, recommendedItems, topRatedItems],
   );
 
   const { ratingsMap, ageLimitSetting } = useRatings(allItems);
@@ -198,6 +209,16 @@ export default function HomePage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiKey, offline]);
 
+  useEffect(() => {
+    setLatestEpisodes([]);
+    if (!apiKey || offline || !rowVisible.newEpisodes || !showIds) return;
+    const controller = new AbortController();
+    void loadLatestEpisodes(showIds.split(",").map(Number), apiKey, controller.signal, (item) => {
+      setLatestEpisodes((items) => [...items, item]);
+    });
+    return () => controller.abort();
+  }, [apiKey, offline, rowVisible.newEpisodes, showIds]);
+
   // Stable pre-built item arrays for carousels, capped at 10
   const trendingMovieItems = useMemo(
     () => trending.slice(0, 20).map((i) => ({ ...i, media_type: "movie" })),
@@ -295,10 +316,7 @@ export default function HomePage({
               <div className="section-title">{t("home.rows.continue")}</div>
               <div className="cards-grid">
                 {inProgress.map((item) => {
-                  const pk =
-                    item.media_type === "movie"
-                      ? `movie_${item.id}`
-                      : `tv_${item.id}_s${item.season}e${item.episode}`;
+                  const pk = item._pk;
                   const r = getRating(item);
                   const restr = itemRestricted(item);
                   return (
@@ -360,6 +378,20 @@ export default function HomePage({
             </div>
           );
         };
+
+        if (id === "newEpisodes") {
+          if (offline) return null;
+          const items = newEpisodes.filter((item) =>
+            (ageLimitSetting == null || ratingsMap[`tv_${item.id}`]) && !itemRestricted(item),
+          );
+          if (items.length === 0) return null;
+          const title = t("home.rows.newEpisodes");
+          if (viewMode === "list") return renderList(id, title, null, items);
+          return (
+            <TrendingCarousel key={id} items={items} title={title} onSelect={onSelect}
+              ratingsMap={enrichedRatingsMap} />
+          );
+        }
 
         if (id === "recommended") {
           if (filteredRecommendedItems.length === 0) return null;

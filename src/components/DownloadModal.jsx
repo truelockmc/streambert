@@ -394,6 +394,8 @@ export default function DownloadModal({
   mediaType,
   season,
   episode,
+  tmdbSeason,
+  tmdbEpisode,
   posterPath,
   tmdbId,
 }) {
@@ -597,6 +599,8 @@ export default function DownloadModal({
       mediaType,
       season,
       episode,
+      tmdbSeason: tmdbSeason ?? null,
+      tmdbEpisode: tmdbEpisode ?? null,
       posterPath: posterPath || null,
       tmdbId: tmdbId || mediaId || null,
     }).catch((error) => ({ ok: false, error: error.message }));
@@ -620,6 +624,8 @@ export default function DownloadModal({
         mediaType,
         season,
         episode,
+        tmdbSeason: tmdbSeason ?? null,
+        tmdbEpisode: tmdbEpisode ?? null,
         posterPath: posterPath || null,
         tmdbId: tmdbId || mediaId || null,
         subtitles: resolvedSubs,

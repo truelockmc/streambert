@@ -149,6 +149,9 @@ const MediaCard = memo(function MediaCard({
               ? `S${item.season}E${item.episode}${item.episodeName ? ` · ${item.episodeName}` : ""}`
               : `${year} · ${isTV ? t("common.series") : t("common.movie")}`}
           </div>
+          {item.daysSinceAired != null && (
+            <div className="card-year">{t("home.aired", { count: item.daysSinceAired })}</div>
+          )}
         </div>
         <span
           className={`card-badge${isUnreleased ? " card-badge--unreleased" : ""}${isAnime && !isUnreleased ? " card-badge--anime" : ""}`}

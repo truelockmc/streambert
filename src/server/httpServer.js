@@ -199,7 +199,7 @@ async function startHttpServer({
         return;
       }
       if (post && pathname === "/api/storage") {
-        const { clientId, change } = await readJson(req);
+        const { clientId, change, mutationId } = await readJson(req);
         const active = currentProfile();
         if (!active) return profileRequired();
         if (!validateChange(change)) {
@@ -222,6 +222,10 @@ async function startHttpServer({
           if (Object.hasOwn(parts.household.set ?? {}, "playerSources") ||
             parts.household.remove?.includes("playerSources")) await store.flush();
           hub.broadcast("storage-changed", parts.household, { except });
+        }
+        if (except && Number.isSafeInteger(mutationId) && mutationId > 0) {
+          hub.sendTo(except, "storage-ack", { mutationId, change });
+          return json(res, 200, { awaitingAck: true });
         }
         return res.writeHead(204).end();
       }

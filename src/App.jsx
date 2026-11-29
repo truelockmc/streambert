@@ -40,6 +40,7 @@ import { useGamepadNav } from "./utils/useGamepadNav";
 import { useTvRemoteMode } from "./utils/tvRemoteMode";
 import { useKeyboardNav } from "./utils/useKeyboardNav";
 import { installAndroidBack, isAndroidApp } from "./web/androidApp";
+import { getContinueWatching } from "./utils/continueWatching";
 import { enableDragScroll } from "./utils/dragScroll";
 
 // Lazy-loaded pages: each chunk is only downloaded when the user first visits
@@ -78,7 +79,8 @@ export default function App() {
   const [navStack, setNavStack] = useState([]);
 
   const [saved, setSaved] = useState(() => storage.get("saved") || {});
-  // Separate order array for drag-and-drop reordering
+  const [completed, setCompleted] = useState(() => storage.get("completed") || {});
+  // Preserve Watchlist order saved by earlier versions.
   const [savedOrder, setSavedOrder] = useState(
     () => storage.get("savedOrder") || null,
   );
@@ -88,7 +90,7 @@ export default function App() {
   useEffect(() => {
     if (!isWebBuild()) return;
     const updates = {
-      saved: [setSaved, {}], savedOrder: [setSavedOrder, null], progress: [setProgress, {}],
+      saved: [setSaved, {}], completed: [setCompleted, {}], savedOrder: [setSavedOrder, null], progress: [setProgress, {}],
       history: [setHistory, []], watched: [setWatched, {}],
     };
     const refresh = ({ detail }) => {
@@ -871,51 +873,49 @@ export default function App() {
     setSkipped(false);
   }, []);
 
-  // Ref so toggleSave never needs `saved` as a dep (avoids recreation on every save)
-  const savedRef = useRef(saved);
-  useEffect(() => {
-    savedRef.current = saved;
-  }, [saved]);
+  const updateWatchlist = useCallback((item, action = "toggle") => {
+    const mediaType = getMediaType(item);
+    const key = `${mediaType}_${item.id}`;
+    const currentSaved = storage.get("saved") || {};
+    const currentCompleted = storage.get("completed") || {};
+    const savedItem = currentSaved[key];
+    const completedItem = currentCompleted[key];
+    if (action === "toggle") action = savedItem ? "removeSaved" : "save";
 
-  const toggleSave = useCallback(
-    (item) => {
-      const mt = getMediaType(item);
-      const id = `${mt}_${item.id}`;
-      const currentSaved = isWebBuild() ? storage.get("saved") || {} : savedRef.current;
-      const isRemoving = !!currentSaved[id];
-      const next = { ...currentSaved };
+    if ((action === "removeSaved" || action === "complete") && !savedItem) return;
+    if ((action === "removeCompleted" || action === "restore") && !completedItem) return;
 
-      if (isRemoving) {
-        delete next[id];
-        showToast(i18n.t("app.toast.removedFromWatchlist"));
-        setSavedOrder((prev) => {
-          const currentOrder = prev || Object.keys(currentSaved);
-          const newOrder = currentOrder.filter((k) => k !== id);
-          storage.set("savedOrder", newOrder);
-          return newOrder;
-        });
-      } else {
-        next[id] = {
-          id: item.id,
-          title: item.title || item.name,
-          poster_path: item.poster_path,
-          media_type: mt,
-          vote_average: item.vote_average,
-          year: (item.release_date || item.first_air_date || "").slice(0, 4),
-        };
-        showToast(i18n.t("app.toast.addedToWatchlist"));
-        setSavedOrder((prev) => {
-          const currentOrder = prev || Object.keys(currentSaved);
-          const newOrder = [...currentOrder, id];
-          storage.set("savedOrder", newOrder);
-          return newOrder;
-        });
-      }
-      setSaved(next);
-      storage.set("saved", next);
-    },
-    [showToast, getMediaType],
-  );
+    const nextSaved = action === "save" || action === "restore" ? {
+      id: item.id,
+      title: item.title || item.name,
+      poster_path: item.poster_path,
+      media_type: mediaType,
+      vote_average: item.vote_average,
+      year: item.year || (item.release_date || item.first_air_date || "").slice(0, 4),
+      savedAt: Date.now(),
+    } : null;
+
+    const changes = {};
+    if (action !== "removeCompleted") changes.saved = { [key]: nextSaved };
+    if (action !== "removeSaved") {
+      changes.completed = { [key]: action === "complete" ? savedItem : null };
+    }
+    if (action === "complete" && mediaType === "movie") changes.watched = { [key]: true };
+    storage.mergeEntries(changes);
+    if (changes.saved) setSaved(storage.get("saved") || {});
+    if (changes.completed) setCompleted(storage.get("completed") || {});
+    if (changes.watched) setWatched(storage.get("watched") || {});
+
+    const order = storage.get("savedOrder");
+    if (changes.saved && order?.includes(key)) {
+      const next = order.filter((id) => id !== key);
+      storage.set("savedOrder", next);
+      setSavedOrder(next);
+    }
+
+    if (nextSaved) showToast(i18n.t("app.toast.addedToWatchlist"));
+    if (action === "removeSaved") showToast(i18n.t("app.toast.removedFromWatchlist"));
+  }, [getMediaType, showToast]);
 
   const isSaved = useCallback(
     (item) => {
@@ -1003,62 +1003,29 @@ export default function App() {
     });
   }, []);
 
-  // Memoized, avoids re-filtering on every download-progress event
-  // Pre-compute progress keys for history items once; only re-runs when history changes.
-  const historyWithKeys = useMemo(
-    () =>
-      history
-        .filter((h) => {
-          if (h.media_type === "tv" && (h.season == null || h.episode == null))
-            return false;
-          return true;
-        })
-        .map((h) => ({
-          ...h,
-          _pk:
-            h.media_type === "movie"
-              ? `movie_${h.id}`
-              : `tv_${h.id}_s${h.season}e${h.episode}`,
-        })),
-    [history],
-  );
-
-  // Filter by progress/watched
   const inProgress = useMemo(
-    () =>
-      historyWithKeys.filter((h) => {
-        if (watched[h._pk]) return false;
-        const pct = progress[h._pk];
-        return pct != null && pct > 2 && pct < 98;
-      }),
-    [historyWithKeys, progress, watched],
+    () => getContinueWatching(history, progress, watched),
+    [history, progress, watched],
   );
 
   // Memoized, avoids re-mapping on every download-progress event
   const savedList = useMemo(() => {
-    const orderedKeys = savedOrder
-      ? savedOrder.filter((k) => saved[k])
-      : Object.keys(saved);
-    const list = orderedKeys.map((k) => saved[k]).filter(Boolean);
+    const orderedKeys = new Set([...(savedOrder || []), ...Object.keys(saved)]);
+    const list = Array.from(orderedKeys, (key) => saved[key]).filter(Boolean);
     if (librarySort === "title")
-      return [...list].sort((a, b) =>
+      return list.sort((a, b) =>
         (a.title || "").localeCompare(b.title || ""),
       );
     if (librarySort === "rating")
-      return [...list].sort(
+      return list.sort(
         (a, b) => (b.vote_average || 0) - (a.vote_average || 0),
       );
     if (librarySort === "year")
-      return [...list].sort((a, b) =>
+      return list.sort((a, b) =>
         (b.year || "").localeCompare(a.year || ""),
       );
     return list;
   }, [saved, savedOrder, librarySort]);
-
-  const handleReorderSaved = useCallback((newOrder) => {
-    setSavedOrder(newOrder);
-    storage.set("savedOrder", newOrder);
-  }, []);
 
   // Stable handler
   const handleGoToDownloads = useCallback(
@@ -1087,10 +1054,7 @@ export default function App() {
           page={page}
           onNavigate={navigate}
           onSearch={() => setShowSearch(true)}
-          savedList={savedList}
           activeDownloads={activeDownloadCount}
-          onReorderSaved={handleReorderSaved}
-          onRemoveSaved={toggleSave}
           canGoBack={navStack.length > 0}
           onBack={navigateBack}
           onShowShortcuts={() => setShowShortcuts(true)}
@@ -1149,6 +1113,8 @@ export default function App() {
                 onMarkWatched={markWatched}
                 onMarkUnwatched={markUnwatched}
                 history={history}
+                saved={saved}
+                completed={completed}
                 apiKey={apiKey}
               />
             )}
@@ -1158,7 +1124,7 @@ export default function App() {
                 item={selected}
                 apiKey={apiKey}
                 playerSettings={playerSettings}
-                onSave={() => toggleSave(selected)}
+                onSave={() => updateWatchlist(selected)}
                 isSaved={isSaved(selected)}
                 onHistory={addHistory}
                 progress={progress}
@@ -1182,7 +1148,7 @@ export default function App() {
                 item={selected}
                 apiKey={apiKey}
                 playerSettings={playerSettings}
-                onSave={() => toggleSave(selected)}
+                onSave={() => updateWatchlist(selected)}
                 isSaved={isSaved(selected)}
                 onHistory={addHistory}
                 progress={progress}
@@ -1206,6 +1172,9 @@ export default function App() {
                 history={history}
                 inProgress={inProgress}
                 saved={savedList}
+                completed={completed}
+                onLibraryAction={updateWatchlist}
+                sort={librarySort}
                 progress={progress}
                 onSelect={handleSelectResult}
                 watched={watched}

@@ -86,6 +86,10 @@
     "subtitle": "Watch history, progress, and saved titles",
     "continueWatching": "Continue Watching",
     "watchlist": "Watchlist ({{count}})",
+    "completed": "Completed ({{count}})",
+    "remove": "Remove",
+    "complete": "Completed",
+    "backToWatchlist": "Back to watchlist",
     "watchHistory": "Watch History",
     "removeFromHistory": "Remove from history",
     "emptyTitle": "Nothing here yet",
@@ -437,7 +441,7 @@
       "introDesc": "Uses <hl>AniSkip</hl> to detect and skip opening/ending segments. Only active for animes and when using <hl>HiAnime</hl> as source.",
       "introWebDesc": "Skip intros and endings when timestamps are available from <hl>TheIntroDB</hl> or <hl>AniSkip</hl>.",
       "introOff": "Off",
-      "introOffDesc": "Do not skip intros or endings.",
+      "introOffDesc": "Do not skip intros or endings. Credit times are still looked up so finished episodes are marked watched.",
       "introAuto": "Auto Skip",
       "introAutoDesc": "Automatically jumps past the intro/outro when reached.",
       "introManual": "Manual Skip",
@@ -586,16 +590,17 @@
       "reduceAnim": "Reduce animations",
       "reduceAnimDesc": "Disables transitions and hover effects throughout the app.",
       "controller": "Controller support",
-      "controllerDesc": "Navigate menus with a D-pad/stick and use A/B to select and go back. In the player: A play/pause, D-pad seek/volume, LB/RB skip ±15s, Y fullscreen, B exit."
+      "controllerDesc": "Navigate menus with a D-pad/stick and use A/B to select and go back. In the player: A play/pause, D-pad seek/volume, LB/RB skip ±15s, Y fullscreen, B exit.",
+      "tvRemoteSaveFailed": "Your other settings were saved, but TV remote navigation could not be. Try saving again."
     },
     "library": {
       "title": "Library & Privacy",
-      "sortManual": "Custom order",
+      "sortManual": "Saved order",
       "sortTitle": "Title A-Z",
       "sortRating": "Top rated",
       "sortYear": "Newest first",
       "sortOrder": "Watchlist sort order",
-      "sortOrderDesc": "How titles in your watchlist are sorted. \"Custom order\" keeps your drag-and-drop arrangement.",
+      "sortOrderDesc": "Choose how titles are sorted in your watchlist.",
       "recordHistory": "Record watch history",
       "recordHistoryDesc": "When off, nothing you watch will be added to history or \"Continue Watching\".",
       "historyDisabled": "⚠ Watch history is disabled. Progress tracking and \"Continue Watching\" will not work."
@@ -952,8 +957,12 @@
     "markProgress": "Mark progress:"
   },
   "home": {
+    "aired_zero": "Aired today",
+    "aired_one": "Aired {{count}} day ago",
+    "aired_other": "Aired {{count}} days ago",
     "rows": {
       "continue": "Continue Watching",
+      "newEpisodes": "New Episodes",
       "recommended": "Recommended for You",
       "trendingMovies": "Trending Movies",
       "trendingTV": "Trending Series",

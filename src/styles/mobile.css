@@ -43,10 +43,6 @@
     backdrop-filter: blur(12px);
   }
   .sidebar-logo,
-  .sidebar-sep,
-  .sidebar-saved,
-  .saved-thumb-tooltip,
-  .sidebar-context-menu,
   .sidebar-btn .tooltip,
   .sidebar-bottom > .sidebar-btn:first-child {
     display: none !important;

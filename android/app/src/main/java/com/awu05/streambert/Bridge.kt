@@ -1,5 +1,8 @@
 package com.awu05.streambert
 
+import android.app.UiModeManager
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.webkit.WebView
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -8,8 +11,17 @@ import org.json.JSONObject
 
 class Bridge(private val activity: MainActivity, private val origin: String) {
     fun install(webView: WebView) {
+        val tv = activity.getSystemService(UiModeManager::class.java)?.currentModeType ==
+            Configuration.UI_MODE_TYPE_TELEVISION ||
+            activity.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+        val allowedOrigins = setOf(origin)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(
+                webView, "if (window.top === window) window.__streambertAndroid = { tv: $tv };", allowedOrigins
+            )
+        }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
-        WebViewCompat.addWebMessageListener(webView, "StreambertAndroid", setOf(origin)) {
+        WebViewCompat.addWebMessageListener(webView, "StreambertAndroid", allowedOrigins) {
                 view, message, sourceOrigin, isMainFrame, proxy ->
             if (!isMainFrame || !ServerAddress.sameOrigin(sourceOrigin.toString(), origin)) {
                 return@addWebMessageListener
@@ -30,6 +42,7 @@ class Bridge(private val activity: MainActivity, private val origin: String) {
                 "getInfo" -> reply(JSONObject()
                     .put("type", "info")
                     .put("version", BuildConfig.VERSION_NAME)
+                    .put("tv", tv)
                     .put("server", origin))
                 "changeServer" -> {
                     reply(JSONObject().put("type", "ok"))

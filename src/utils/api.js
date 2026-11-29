@@ -7,7 +7,7 @@ const IMG_BASE = "https://image.tmdb.org/t/p";
 // ── TMDB metadata language ────────────────────────────────────────────────────
 // Read lazily from localStorage so it always reflects the current setting.
 // Falls back to "en-US".
-function getTmdbLanguage() {
+export function getTmdbLanguage() {
   try {
     const raw = localStorage.getItem("streambert_tmdbLang");
     return raw ? JSON.parse(raw) : "en-US";
@@ -56,12 +56,24 @@ let _inflight = 0;
 const MAX_INFLIGHT = 4;
 const _waiters = [];
 
-function _acquireSlot() {
+function _acquireSlot(signal) {
   if (_inflight < MAX_INFLIGHT) {
     _inflight++;
     return Promise.resolve();
   }
-  return new Promise((resolve) => _waiters.push(resolve));
+  return new Promise((resolve, reject) => {
+    const ready = () => {
+      signal?.removeEventListener("abort", cancel);
+      resolve();
+    };
+    const cancel = () => {
+      const index = _waiters.indexOf(ready);
+      if (index !== -1) _waiters.splice(index, 1);
+      reject(signal.reason || new DOMException("Request aborted", "AbortError"));
+    };
+    _waiters.push(ready);
+    signal?.addEventListener("abort", cancel, { once: true });
+  });
 }
 
 function _releaseSlot() {
@@ -72,31 +84,28 @@ function _releaseSlot() {
   }
 }
 
-export const tmdbFetch = async (path, apiKey) => {
+export const tmdbFetch = async (path, apiKey, { signal } = {}) => {
+  if (signal?.aborted) throw signal.reason || new DOMException("Request aborted", "AbortError");
   const localizedPath = withLanguage(path);
   const cacheKey = `${apiKey}|${localizedPath}`;
   const cached = _tmdbCache.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) return cached.data;
 
-  await _acquireSlot();
+  await _acquireSlot(signal);
 
   let res;
   try {
     res = await fetch(`${TMDB_BASE}${localizedPath}`, {
       headers: { Authorization: `Bearer ${apiKey}` },
+      signal,
     });
-  } catch {
-    _releaseSlot();
+  } catch (error) {
+    if (signal?.aborted) throw error;
     _onUnreachable?.();
     throw new Error("TMDB unreachable");
   } finally {
-    // releaseSlot is called in the catch above for network errors;
-    // for successful responses it is called immediately below, before
-    // parsing, so the slot is held only during the actual in-flight
-    // request, not during res.json().
+    _releaseSlot();
   }
-
-  _releaseSlot();
 
   if (res.status === 401 || res.status === 403) {
     _onAuthError?.();
@@ -379,6 +388,7 @@ export const fetchAnilistData = async (
   title,
   type = "ANIME",
   tmdbId = null,
+  { signal } = {},
 ) => {
   const cacheKey = tmdbId
     ? `${type}__tmdb_${tmdbId}`
@@ -411,6 +421,7 @@ export const fetchAnilistData = async (
   try {
     const res = await fetch(ANILIST_API, {
       method: "POST",
+      signal,
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
@@ -420,15 +431,24 @@ export const fetchAnilistData = async (
         variables: { search: title, type },
       }),
     });
-    const json = await res.json();
-    const data = json?.data?.Media || null;
+    // AniList answers a search with no match with HTTP 404 and a "Not Found"
+    // error; that is a real answer and is cached like a match.
+    const json = await res.json().catch(() => null);
+    const notFound = res.status === 404 ||
+      (json?.errors?.length > 0 && json.errors.every((error) => error?.status === 404));
+    if (!notFound && (!res.ok || json?.errors?.length)) throw new Error(`AniList ${res.status}`);
+    const data = notFound ? null : json?.data?.Media || null;
 
     cache[cacheKey] = { data, ts: Date.now() };
     flushAnilistCache();
 
     return data;
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) throw error;
     if (entry) return entry.data;
+    // Callers that pass a signal want to know the lookup failed, so they
+    // don't remember "no AniList data" for a show that may have some.
+    if (signal) throw error;
     return null;
   }
 };
@@ -526,12 +546,12 @@ function flushEgCache() {
   }, 500);
 }
 
-export const fetchEpisodeGroup = async (groupId, apiKey) => {
+export const fetchEpisodeGroup = async (groupId, apiKey, options) => {
   const cache = getEgCache();
   const entry = cache[groupId];
   if (entry && Date.now() - entry.ts <= EG_CACHE_TTL) return entry.data;
 
-  const data = await tmdbFetch(`/tv/episode_group/${groupId}`, apiKey);
+  const data = await tmdbFetch(`/tv/episode_group/${groupId}`, apiKey, options);
   cache[groupId] = { data, ts: Date.now() };
   flushEgCache();
   return data;

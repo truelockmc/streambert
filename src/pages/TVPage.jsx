@@ -15,6 +15,7 @@ import {
   EPISODE_GROUP_IDS,
   applyEpisodeMapping,
   buildEpisodeGroupMap,
+  getAnilistSeasonRange,
 } from "../utils/episodeMappings";
 import {
   tmdbFetch,
@@ -715,7 +716,7 @@ export default function TVPage({
     return () => {
       mounted = false;
     };
-  }, [item.id, selectedSeason, apiKey, anilistSeasons]);
+  }, [item.id, selectedSeason, apiKey, anilistSeasons, episodeGroupData]);
 
   // Reset m3u8 URL, subtitle URL and source menu whenever the series, episode, or source changes
   useEffect(() => {
@@ -987,14 +988,8 @@ export default function TVPage({
     (rawEpisodes) => {
       if (!useAnilistSeasons || !rawEpisodes) return rawEpisodes;
       if (tmdbSeasons.length > 1) return rawEpisodes;
-      let offset = 0;
-      for (const s of anilistSeasons) {
-        if (s.seasonNum < selectedSeason) offset += s.episodes || 0;
-      }
-      const count =
-        anilistSeasons.find((s) => s.seasonNum === selectedSeason)?.episodes ||
-        rawEpisodes.length;
-      return rawEpisodes.slice(offset, offset + count).map((ep, i) => ({
+      const { start, end } = getAnilistSeasonRange(anilistSeasons, selectedSeason, rawEpisodes.length);
+      return rawEpisodes.slice(start, end).map((ep, i) => ({
         ...ep,
         episode_number: i + 1,
         _tmdbAbsolute: ep.episode_number,
@@ -1083,19 +1078,25 @@ export default function TVPage({
   ]);
 
   // Auto-select specific episode when navigating from "Continue Watching" / history.
-  // Key includes item.id + item.episode so the ref resets whenever the target changes.
   const autoSelectKeyRef = useRef(null);
   useEffect(() => {
-    if (!item.episode || currentSeasonEpisodes.length === 0) return;
-    const key = `${item.id}_e${item.episode}`;
+    if (!item.episode || selectedSeason !== Number(item.season) || currentSeasonEpisodes.length === 0) return;
+    if (item.tmdbEpisode != null && (loading || loadingSeason || anilistLoading)) return;
+    const key = `${item.id}_s${selectedSeason}e${item.episode}`;
     if (autoSelectKeyRef.current === key) return; // already handled this target
     const target = Number(item.episode);
-    const ep = currentSeasonEpisodes.find((e) => e.episode_number === target);
+    const ep = currentSeasonEpisodes.find((e) =>
+      e.episode_number === target && (item.tmdbEpisode == null || (
+        (e._tmdbAbsolute ?? e.episode_number) === item.tmdbEpisode &&
+        (e._tmdbSeason ?? e.season_number ?? selectedSeason) === item.tmdbSeason
+      )),
+    );
     if (ep) {
       autoSelectKeyRef.current = key;
       setSelectedEp(ep);
     }
-  }, [item.id, item.episode, currentSeasonEpisodes]);
+  }, [item.id, item.season, item.episode, item.tmdbSeason, item.tmdbEpisode, selectedSeason,
+    currentSeasonEpisodes, loading, loadingSeason, anilistLoading]);
 
   // ── Downloads lookup map: O(1) per episode instead of O(n) ───────────────
   const downloadsByEpisodeKey = useMemo(() => {
@@ -1903,6 +1904,8 @@ export default function TVPage({
               anilistId={anilistSeasons?.find((season) => season.seasonNum === selectedSeason)?.id ?? anilistData?.id}
               animeLoading={anilistLoading}
               season={selectedSeason} episode={selectedEp.episode_number} dubMode={dubMode} accent={playerAccentColor}
+              tmdbSeason={selectedEp._tmdbSeason ?? selectedEp.season_number ?? selectedSeason}
+              tmdbEpisode={selectedEp._tmdbAbsolute ?? selectedEp.episode_number}
               progressKey={`tv_${item.id}_s${selectedSeason}e${selectedEp.episode_number}`}
               saveProgress={saveProgress} markWatched={onMarkWatched} watchedThreshold={watchedThreshold}
               onClose={() => { resetAutoplay(); setPlaying(false); }} onResolved={setM3u8Url} onSubtitles={setInterceptedSubs}
@@ -2803,6 +2806,8 @@ export default function TVPage({
           mediaType="tv"
           season={selectedSeason}
           episode={selectedEp?.episode_number}
+          tmdbSeason={selectedEp ? selectedEp._tmdbSeason ?? selectedEp.season_number ?? selectedSeason : undefined}
+          tmdbEpisode={selectedEp ? selectedEp._tmdbAbsolute ?? selectedEp.episode_number : undefined}
           posterPath={d.poster_path}
           tmdbId={item.id}
         />

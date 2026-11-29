@@ -1,16 +1,18 @@
-import { useCallback, useMemo, useState, useEffect } from "react";
+import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import MediaCard from "../components/MediaCard";
 import { imgUrl } from "../utils/api";
 import { EyeIcon, WatchedIcon } from "../components/Icons";
 import { useRatings, getRatingForItem } from "../utils/useRatings";
 import { isRestricted } from "../utils/ageRating";
-import { storage, STORAGE_KEYS } from "../utils/storage";
 
 export default function LibraryPage({
   history,
   inProgress,
   saved,
+  completed,
+  sort,
+  onLibraryAction,
   progress,
   onSelect,
   watched,
@@ -19,22 +21,9 @@ export default function LibraryPage({
   onRemoveHistory,
 }) {
   const { t, i18n } = useTranslation();
-  const allItems = useMemo(
-    () => [...inProgress, ...saved],
-    [inProgress, saved],
-  );
+  const completedItems = useMemo(() => Object.values(completed).reverse(), [completed]);
+  const allItems = useMemo(() => [...inProgress, ...saved, ...completedItems], [inProgress, saved, completedItems]);
   const { ratingsMap, ageLimitSetting } = useRatings(allItems);
-
-  const [sort, setSort] = useState(
-    () => storage.get(STORAGE_KEYS.LIBRARY_SORT) || "manual",
-  );
-  useEffect(() => {
-    const handler = (e) => setSort(e.detail);
-    window.addEventListener("streambert:library-sort-changed", handler);
-    return () =>
-      window.removeEventListener("streambert:library-sort-changed", handler);
-  }, []);
-
 
   const getRating = useCallback(
     (item) => getRatingForItem(item, ratingsMap),
@@ -56,11 +45,8 @@ export default function LibraryPage({
         <div className="library-section">
           <div className="library-section-title">{t("library.continueWatching")}</div>
           <div className="cards-grid">
-            {inProgress.map((item, i) => {
-              const pk =
-                item.media_type === "movie"
-                  ? `movie_${item.id}`
-                  : `tv_${item.id}_s${item.season}e${item.episode}`;
+            {inProgress.map((item) => {
+              const pk = item._pk;
               const r = getRating(item);
               const restr = itemRestricted(item);
               return (
@@ -81,11 +67,14 @@ export default function LibraryPage({
         </div>
       )}
 
-      {saved.length > 0 && (
-        <div className="library-section">
+      {[
+        { id: "watchlist", items: saved, remove: "removeSaved", move: "complete", label: "complete" },
+        { id: "completed", items: completedItems, remove: "removeCompleted", move: "restore", label: "backToWatchlist" },
+      ].map(({ id, items, remove, move, label }) => items.length > 0 && (
+        <div className="library-section" key={id}>
           <div className="library-section-title">
-            {t("library.watchlist", { count: saved.length })}
-            {sort !== "manual" && (
+            {t(`library.${id}`, { count: items.length })}
+            {id === "watchlist" && sort !== "manual" && (
               <span
                 style={{
                   fontSize: 12,
@@ -99,31 +88,36 @@ export default function LibraryPage({
             )}
           </div>
           <div className="cards-grid">
-            {saved.map((item) => {
-              const r = getRating(item);
-              const restr = itemRestricted(item);
-              return (
+            {items.map((item) => (
+              <div className="library-item" key={`${item.media_type}_${item.id}`}>
                 <MediaCard
-                  key={`${item.media_type}_${item.id}`}
                   item={item}
                   onClick={() => onSelect(item)}
                   watched={watched}
                   onMarkWatched={onMarkWatched}
                   onMarkUnwatched={onMarkUnwatched}
-                  ageRating={r.cert}
-                  restricted={restr}
+                  ageRating={getRating(item).cert}
+                  restricted={itemRestricted(item)}
                 />
-              );
-            })}
+                <div className="library-item-actions">
+                  <button className="btn btn-secondary" type="button" onClick={() => onLibraryAction(item, remove)}>
+                    {t("library.remove")}
+                  </button>
+                  <button className="btn btn-secondary" type="button" onClick={() => onLibraryAction(item, move)}>
+                    {t(`library.${label}`)}
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
-      )}
+      ))}
 
       {history.length > 0 && (
         <div className="library-section">
           <div className="library-section-title">{t("library.watchHistory")}</div>
           <div className="history-rows">
-            {history.map((item, i) => {
+            {history.map((item) => {
               const pk =
                 item.media_type === "movie"
                   ? `movie_${item.id}`
@@ -194,7 +188,7 @@ export default function LibraryPage({
         </div>
       )}
 
-      {history.length === 0 && saved.length === 0 && (
+      {history.length === 0 && saved.length === 0 && completedItems.length === 0 && (
         <div className="empty-state">
           <EyeIcon />
           <h3>{t("library.emptyTitle")}</h3>

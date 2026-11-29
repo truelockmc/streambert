@@ -1,7 +1,7 @@
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const has = (object, key) => Object.hasOwn(object, key);
-const perEntry = new Set(["saved", "progress", "watched", "sourceFailoverCache"]);
+const perEntry = new Set(["saved", "completed", "progress", "watched", "sourceFailoverCache"]);
 
 function apply(data, change) {
   Object.assign(data, change.set);
@@ -17,16 +17,22 @@ function apply(data, change) {
   for (const key of change.remove || []) delete data[key];
 }
 
-export function createServerStorage({ initial, fixed = {}, post, batchMs = 200, retryMs = 2000 }) {
-  let data = Object.assign(Object.create(null), structuredClone(initial));
+function keysOf(change) {
+  return [...new Set([...Object.keys(change.set || {}), ...Object.keys(change.merge || {}), ...(change.remove || [])])];
+}
+
+export function createServerStorage({ initial, fixed = {}, post, onChange, batchMs = 200, retryMs = 2000 }) {
+  let confirmed = Object.assign(Object.create(null), structuredClone(initial));
+  let data = Object.assign(Object.create(null), confirmed);
   let pending = [];
-  let sending = [];
+  const unconfirmed = new Map();
+  let nextMutation = 0;
   let inFlight;
   let timer;
   let failures = 0;
 
   const schedule = (ms = batchMs) => {
-    if (!timer && !sending.length) {
+    if (!timer && !inFlight) {
       timer = setTimeout(() => {
         timer = undefined;
         void flush();
@@ -37,6 +43,16 @@ export function createServerStorage({ initial, fixed = {}, post, batchMs = 200, 
     apply(data, change);
     pending.push(change);
     schedule();
+  }
+  function rebuild() {
+    data = Object.assign(Object.create(null), confirmed);
+    for (const batch of unconfirmed.values()) apply(data, batch.change);
+    for (const change of pending) apply(data, change);
+  }
+  function applyRemote(change) {
+    apply(confirmed, change);
+    rebuild();
+    return keysOf(change);
   }
   function combine(changes) {
     const byKey = new Map();
@@ -60,25 +76,45 @@ export function createServerStorage({ initial, fixed = {}, post, batchMs = 200, 
     return result;
   }
   async function sendPending() {
-    sending = pending;
+    const changes = pending;
     pending = [];
+    const mutationId = ++nextMutation;
+    const change = combine(changes);
+    const batch = { change, posted: false };
+    unconfirmed.set(mutationId, batch);
     try {
-      await post(combine(sending));
+      const result = await post(change, mutationId);
+      if (unconfirmed.has(mutationId)) {
+        batch.posted = true;
+        // A batch sent on a connection that replace() has since swapped out
+        // will never see its acknowledgement (it went to the old event
+        // stream), so the server's success answer is all there is.
+        if (!result?.awaitingAck || batch.replaced) {
+          unconfirmed.delete(mutationId);
+          apply(confirmed, change);
+          rebuild();
+        }
+      }
       failures = 0;
       return true;
     } catch (error) {
+      if (!unconfirmed.delete(mutationId)) {
+        failures = 0;
+        return true;
+      }
       // A change the server refuses (400/403) would fail forever and, merged
       // with later changes, block every save after it, so it is dropped.
       if (error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)) {
+        rebuild();
+        onChange?.(keysOf(change));
         console.warn("Streambert refused a settings change:", error.message);
         return false;
       }
-      pending.unshift(...sending);
+      pending.unshift(...changes);
+      rebuild();
       failures++;
       if (failures === 5) console.warn("Could not sync changes to Streambert:", error.message);
       return false;
-    } finally {
-      sending = [];
     }
   }
 
@@ -114,21 +150,31 @@ export function createServerStorage({ initial, fixed = {}, post, batchMs = 200, 
         if (Object.keys(entries).length) queue({ merge: { [key]: entries } });
       } else queue({ set: { [key]: next } });
     },
+    mergeEntries(entries) {
+      const merge = Object.fromEntries(Object.entries(entries).filter(([key]) => !has(fixed, key)));
+      if (Object.keys(merge).length) queue({ merge: structuredClone(merge) });
+    },
     remove(key) {
       if (!has(fixed, key)) queue({ remove: [key] });
     },
     clearAll() {
       queue({ remove: Object.keys(data).filter((key) => !has(fixed, key)) });
     },
-    applyRemote(change) {
-      apply(data, change);
-      for (const queued of [...sending, ...pending]) apply(data, queued);
-      return [...new Set([...Object.keys(change.set || {}), ...Object.keys(change.merge || {}), ...(change.remove || [])])];
+    applyRemote,
+    acknowledge({ mutationId, change }) {
+      unconfirmed.delete(mutationId);
+      return applyRemote(change);
     },
     replace(snapshot) {
       const previous = Object.keys(data);
-      data = Object.assign(Object.create(null), structuredClone(snapshot));
-      for (const queued of [...sending, ...pending]) apply(data, queued);
+      confirmed = Object.assign(Object.create(null), structuredClone(snapshot));
+      for (const [id, batch] of unconfirmed) {
+        // A posted batch is in the snapshot. One still in flight may not be,
+        // so it stays until its POST answers (see sendPending).
+        if (batch.posted) unconfirmed.delete(id);
+        else batch.replaced = true;
+      }
+      rebuild();
       return [...new Set([...previous, ...Object.keys(data)])];
     },
     flush,

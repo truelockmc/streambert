@@ -2,13 +2,14 @@
 // Single source of truth for which keys are included in backups.
 // Used by manual export/import (SettingsPage) and scheduled backups (App.jsx).
 
-import { storage } from "./storage";
+import { storage, STORAGE_KEYS } from "./storage";
 import { restorableKeys } from "./profile";
 
 // All localStorage keys (without prefix) that are included in backups
 export const BACKUP_KEYS = [
   // Watch data
-  "saved",
+  STORAGE_KEYS.SAVED,
+  STORAGE_KEYS.COMPLETED,
   "savedOrder",
   "history",
   "progress",
@@ -76,9 +77,21 @@ export function collectBackupData() {
  */
 export function restoreBackupData(data) {
   if (!data || typeof data !== "object") throw new Error("Invalid backup data");
-  for (const key of restorableKeys(BACKUP_KEYS)) {
-    if (data[key] !== undefined && data[key] !== null) {
-      storage.set(key, data[key]);
+  const values = { ...data };
+  const { SAVED, COMPLETED } = STORAGE_KEYS;
+  let moves;
+  if (values[SAVED] != null || values[COMPLETED] != null) {
+    const preferred = values[COMPLETED] != null ? COMPLETED : SAVED;
+    const other = preferred === COMPLETED ? SAVED : COMPLETED;
+    const titles = Object.entries(values[preferred]);
+    if (titles.length) {
+      moves = { [preferred]: values[preferred], [other]: Object.fromEntries(titles.map(([id]) => [id, null])) };
     }
   }
+  for (const key of restorableKeys(BACKUP_KEYS)) {
+    if (values[key] != null) {
+      storage.set(key, values[key]);
+    }
+  }
+  if (moves) storage.mergeEntries(moves);
 }

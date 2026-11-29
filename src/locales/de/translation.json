@@ -21,6 +21,10 @@
     "subtitle": "",
     "continueWatching": "",
     "watchlist": "",
+    "completed": "Abgeschlossen ({{count}})",
+    "remove": "Entfernen",
+    "complete": "Abgeschlossen",
+    "backToWatchlist": "Zurück auf die Merkliste",
     "watchHistory": "",
     "removeFromHistory": "",
     "emptyTitle": "",
@@ -384,7 +388,8 @@
       "reduceAnim": "",
       "reduceAnimDesc": "",
       "controller": "",
-      "controllerDesc": ""
+      "controllerDesc": "",
+      "tvRemoteSaveFailed": "Deine anderen Einstellungen wurden gespeichert, die TV-Fernbedienungsnavigation aber nicht. Versuche es erneut."
     },
     "library": {
       "title": "",
@@ -750,8 +755,12 @@
     "markProgress": ""
   },
   "home": {
+    "aired_zero": "Heute erschienen",
+    "aired_one": "Vor {{count}} Tag erschienen",
+    "aired_other": "Vor {{count}} Tagen erschienen",
     "rows": {
       "continue": "",
+      "newEpisodes": "Neue Folgen",
       "recommended": "",
       "trendingMovies": "",
       "trendingTV": "",
