@@ -133,14 +133,6 @@ body,
     filter: drop-shadow(0 0 16px rgba(229, 9, 20, 0.8));
 }
 
-.sidebar-sep {
-    width: 32px;
-    height: 1px;
-    background: var(--border);
-    margin: 6px 0;
-    flex-shrink: 0;
-}
-
 .sidebar-btn {
     width: 44px;
     height: 44px;
@@ -190,82 +182,6 @@ body,
 
 .sidebar-btn:hover .tooltip {
     opacity: 1;
-}
-
-.sidebar-saved {
-    flex: 1;
-    overflow-y: auto;
-    overflow-x: hidden;
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 0;
-    min-height: 0;
-}
-
-.saved-thumb {
-    width: 44px;
-    height: 64px;
-    border-radius: 5px;
-    overflow: visible;
-    cursor: pointer;
-    transition: all 0.2s;
-    flex-shrink: 0;
-    position: relative;
-    border: 1px solid var(--border);
-}
-
-.saved-thumb img {
-    border-radius: 5px;
-    overflow: hidden;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-}
-
-.saved-thumb > .no-img {
-    border-radius: 5px;
-    overflow: hidden;
-    width: 100%;
-    height: 100%;
-}
-
-.saved-thumb:hover {
-    border-color: var(--red);
-    transform: scale(1.05);
-    box-shadow: var(--red-glow);
-}
-
-.saved-thumb-tooltip {
-    position: fixed;
-    left: 70px;
-    transform: translateY(-50%);
-    background: var(--surface3);
-    color: var(--text);
-    font-size: 12px;
-    font-weight: 500;
-    padding: 5px 10px;
-    border-radius: 5px;
-    white-space: normal;
-    max-width: 180px;
-    pointer-events: none;
-    border: 1px solid var(--border);
-    z-index: 9999;
-    line-height: 1.3;
-    text-align: left;
-}
-
-.saved-thumb .no-img {
-    width: 100%;
-    height: 100%;
-    background: var(--surface3);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--text3);
-    font-size: 10px;
 }
 
 .sidebar-bottom {
@@ -1415,6 +1331,23 @@ body.no-anim *::after {
     margin-bottom: 16px;
 }
 
+.library-item {
+    min-width: 0;
+}
+
+.library-item-actions {
+    display: grid;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.library-item-actions .btn {
+    justify-content: center;
+    min-height: 36px;
+    padding: 6px;
+    white-space: normal;
+}
+
 .history-row {
     display: flex;
     align-items: center;
@@ -2226,12 +2159,6 @@ kbd {
     background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
-.saved-thumb.drag-over {
-    outline: 2px solid var(--accent, #e50914);
-    outline-offset: 2px;
-    border-radius: 4px;
-}
-
 /* Controller navigation focus ring — added/removed by gamepadSpatialNav.js */
 .gamepad-focused {
     outline: 3px solid var(--accent, #e50914) !important;
@@ -2259,10 +2186,6 @@ body.drag-scroll textarea {
 body.tv-remote .gamepad-focused {
     outline-width: 5px;
     outline-offset: 5px;
-}
-
-.saved-thumb[draggable="true"]:active {
-    cursor: grabbing;
 }
 
 .trailer-overlay {
@@ -3502,6 +3425,10 @@ body.tv-remote .gamepad-focused {
     justify-content: center;
 }
 
+.carousel-wrapper--episodes {
+    height: calc(var(--carousel-card, 170px) * 1.5 + 78px);
+}
+
 /* Directional slide animation on auto-cycle */
 @keyframes carouselSlideInFwd {
     from {
@@ -3712,6 +3639,13 @@ body.tv-remote .gamepad-focused {
     align-items: center;
 }
 
+.carousel-info__episode {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .carousel-info__type {
     background: var(--surface2);
     border-radius: 3px;
@@ -3794,29 +3728,6 @@ body.tv-remote .gamepad-focused {
     font-size: 11px;
     color: var(--text3);
     margin-left: 4px;
-}
-
-.sidebar-context-menu {
-    background: var(--surface3);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 4px 0;
-    min-width: 180px;
-    box-shadow: 0 4px 16px color-mix(in srgb, var(--bg) 38%, transparent);
-    user-select: none;
-}
-
-.sidebar-context-menu-item {
-    padding: 8px 14px;
-    font-size: 13px;
-    color: var(--text);
-    cursor: pointer;
-    transition: background 0.15s;
-}
-
-.sidebar-context-menu-item:hover {
-    background: var(--surface2);
-    color: #e53e3e;
 }
 
 .player-overlay-group {

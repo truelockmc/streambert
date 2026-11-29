@@ -43,7 +43,10 @@ export default function DownloadedWebPlayer({ download, progressKey, onClose, sa
     })).filter((track) => track.src);
     return createPortal(<WebPlayer title={download.name} src={state.links.src} kind="mp4" startAt={storage.get("dlTime_" + key)}
       skipMedia={{ tmdbId: download.tmdbId || download.mediaId, mediaType: download.mediaType,
-        season: download.season, episode: download.episode }}
+        season: download.tmdbSeason ?? download.season, episode: download.tmdbEpisode ?? download.episode,
+        // Older TV downloads only know the source numbering, which can differ from
+        // TMDB's, so their credits times aren't trusted to mark the episode watched.
+        creditsWatched: download.mediaType !== "tv" || download.tmdbEpisode != null }}
       subtitles={subtitles} onClose={onClose} onError={(message, detail) => setState({ mode: "error", message, detail })}
       onProgress={(value) => recordProgress(value, {
         progressKey: key, watchedThreshold: storage.get("watchedThreshold") ?? 120,

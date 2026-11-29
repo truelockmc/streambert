@@ -52,6 +52,18 @@ export const storage = {
     return value;
   },
   set: (key, value) => { revision++; backend.set(key, value); },
+  mergeEntries(entries) {
+    revision++;
+    if (backend.mergeEntries) return backend.mergeEntries(entries);
+    for (const [key, updates] of Object.entries(entries)) {
+      const next = { ...backend.get(key) };
+      for (const [id, value] of Object.entries(updates)) {
+        if (value === null) delete next[id];
+        else next[id] = value;
+      }
+      backend.set(key, next);
+    }
+  },
   remove: (key) => { revision++; backend.remove(key); },
   clearAll: () => { revision++; backend.clearAll(); },
   flush: () => backend.flush?.(),
@@ -70,6 +82,7 @@ export const STORAGE_KEYS = {
   WATCHED: "watched",
   HISTORY: "history",
   SAVED: "saved",
+  COMPLETED: "completed",
   SAVED_ORDER: "savedOrder",
   LOCAL_FILES: "localFiles",
   DOWNLOAD_PATH: "downloadPath",
@@ -221,6 +234,7 @@ export async function clearAppCaches() {
   localStorage.removeItem("streambert_anilistCache");
   localStorage.removeItem("streambert_episodeGroupCache");
   localStorage.removeItem("streambert_aniskipCache");
+  localStorage.removeItem("streambert_newEpisodesCache");
   for (const key of Object.keys(localStorage)) {
     if (key.startsWith("dlDur_")) localStorage.removeItem(key);
   }

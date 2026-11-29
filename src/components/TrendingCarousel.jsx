@@ -1,4 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, memo } from "react";
+import { useTranslation } from "react-i18next";
 import { imgUrl, isAnimeContent } from "../utils/api";
 import { StarIcon, ChevronLeftIcon, ChevronRightIcon } from "./Icons";
 
@@ -63,7 +64,7 @@ const CarouselSlot = memo(function CarouselSlot({
   restricted,
   isAnime,
 }) {
-  if (!item) return null;
+  const { t } = useTranslation();
   const isCenter = offset === 0;
   const abs = Math.abs(offset);
   const title = item.title || item.name;
@@ -151,14 +152,23 @@ const CarouselSlot = memo(function CarouselSlot({
       {isCenter && (
         <div className="carousel-info">
           <div className="carousel-info__title">{title}</div>
-          <div className="carousel-info__meta">
-            {year && <span>{year}</span>}
-            {item.media_type && (
-              <span className="carousel-info__type">
-                {item.media_type === "tv" ? "Series" : "Movie"}
-              </span>
-            )}
-          </div>
+          {item.daysSinceAired != null ? (
+            <>
+              <div className="carousel-info__meta carousel-info__episode">
+                {`S${item.season}E${item.episode}${item.episodeName ? ` · ${item.episodeName}` : ""}`}
+              </div>
+              <div className="carousel-info__meta">{t("home.aired", { count: item.daysSinceAired })}</div>
+            </>
+          ) : (
+            <div className="carousel-info__meta">
+              {year && <span>{year}</span>}
+              {item.media_type && (
+                <span className="carousel-info__type">
+                  {item.media_type === "tv" ? "Series" : "Movie"}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -399,7 +409,7 @@ export default function TrendingCarousel({
     return handlers;
   }, [active, count, items, onSelect, go, resetInterval, half]);
 
-  const activeItem = items[active];
+  const activeItem = items[active % count];
   const activeType = activeItem?.media_type === "tv" ? "tv" : "movie";
   const activeRatingKey = activeItem ? `${activeType}_${activeItem.id}` : null;
   const activeRating = activeRatingKey ? ratingsMap[activeRatingKey] || {} : {};
@@ -422,7 +432,7 @@ export default function TrendingCarousel({
       </div>
 
       <div
-        className="carousel-wrapper"
+        className={`carousel-wrapper${items[0].daysSinceAired != null ? " carousel-wrapper--episodes" : ""}`}
         ref={containerRef}
         style={{ "--carousel-card": `${layout.card}px` }}
         onTouchStart={onTouchStart}

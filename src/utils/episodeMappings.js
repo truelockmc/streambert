@@ -60,3 +60,22 @@ export function buildEpisodeGroupMap(groupData) {
 
   return map;
 }
+
+export function getAnilistSeasonRange(seasons, season, episodeCount) {
+  let start = 0;
+  for (const entry of seasons) {
+    if (entry.seasonNum === season) return { start, end: start + (entry.episodes || episodeCount) };
+    if (entry.seasonNum < season) start += entry.episodes || 0;
+  }
+  return { start, end: start + episodeCount };
+}
+
+export function findAnilistEpisode(seasons, episodes, tmdbEpisode) {
+  const index = episodes.findIndex((entry) => entry.episode_number === tmdbEpisode);
+  if (index === -1) return null;
+  for (const { seasonNum } of seasons) {
+    const { start, end } = getAnilistSeasonRange(seasons, seasonNum, episodes.length);
+    if (index >= start && index < end) return { season: seasonNum, episode: index - start + 1 };
+  }
+  return null;
+}

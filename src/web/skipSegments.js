@@ -8,13 +8,15 @@ function matchesCut(sourceDuration, duration) {
   return Math.abs(sourceDuration - duration) <= DURATION_TOLERANCE;
 }
 
+function isValidSegment({ startTime, endTime, sourceDuration }, duration) {
+  const end = endTime === null ? duration : endTime;
+  return Number.isFinite(startTime) && startTime >= 0 && Number.isFinite(end)
+    && end > startTime && end <= duration + 1
+    && (!sourceDuration || matchesCut(sourceDuration, duration));
+}
+
 function normalizeSegments(segments, duration) {
-  return segments.filter(({ startTime, endTime, sourceDuration }) => {
-    const end = endTime === null ? duration : endTime;
-    return Number.isFinite(startTime) && startTime >= 0 && Number.isFinite(end)
-      && end > startTime && end <= duration + 1
-      && (!sourceDuration || matchesCut(sourceDuration, duration));
-  });
+  return segments.filter((segment) => isValidSegment(segment, duration));
 }
 
 export async function fetchSkipSegments({ tmdbId, mediaType, season, episode, malId, animeEpisode, duration, signal }) {
@@ -47,7 +49,8 @@ export async function fetchSkipSegments({ tmdbId, mediaType, season, episode, ma
   } else if (mediaType !== "movie") {
     return segments;
   }
-  if (segments.some(({ kind }) => kind === "intro") && segments.some(({ kind }) => kind === "outro")) return segments;
+  if (segments.some(({ kind }) => kind === "intro") &&
+    segments.some(({ kind, sourceDuration }) => kind === "outro" && sourceDuration)) return segments;
 
   try {
     const response = await fetch(`${INTRO_DB}?${query}`, { signal });
@@ -56,13 +59,17 @@ export async function fetchSkipSegments({ tmdbId, mediaType, season, episode, ma
     if (data?.type !== mediaType || (mediaType === "tv" && (data.season !== season || data.episode !== episode))) return segments;
     const sourceDuration = positiveDuration(seconds(data.group_duration_ms));
     for (const [kind, ranges] of [["intro", data.intro], ["outro", data.credits]]) {
-      if (!Array.isArray(ranges) || segments.some((segment) => segment.kind === kind)) continue;
-      segments.push(...normalizeSegments(ranges.map((range) => ({
+      if (!Array.isArray(ranges)) continue;
+      const existing = segments.findIndex((segment) => segment.kind === kind);
+      if (existing !== -1 && (kind !== "outro" || segments[existing].sourceDuration || !sourceDuration)) continue;
+      const timings = normalizeSegments(ranges.map((range) => ({
         kind,
         startTime: range?.start_ms === null && kind === "intro" ? 0 : seconds(range?.start_ms),
         endTime: range?.end_ms === null && kind === "outro" ? null : seconds(range?.end_ms),
         sourceDuration,
-      })), duration));
+      })), duration);
+      if (timings.length && existing !== -1) segments.splice(existing, 1);
+      segments.push(...timings);
     }
   } catch {}
   return segments;
@@ -86,4 +93,12 @@ export function activeSkipSegment(segments, time, duration, { automatic = false 
       return { kind: segment.kind, endTime };
     }
   }
+}
+
+export function hasReachedCredits(segments, time, duration) {
+  if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(time) || time <= 0) return false;
+  return segments.some((segment) => (
+    segment.kind === "outro" && segment.sourceDuration &&
+    time >= segment.startTime && isValidSegment(segment, duration)
+  ));
 }

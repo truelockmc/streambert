@@ -2,8 +2,10 @@ import "../styles/mobile.css";
 import { apiRequest, getClientId, installWebBridge } from "./bridge";
 import { createServerStorage } from "./serverStorage";
 import { PROFILE_SWITCH_KEY } from "./profiles/profilesApi";
+import { detectAndroidTv } from "../utils/tvRemoteMode";
 
 export async function initWeb() {
+  detectAndroidTv();
   window.addEventListener("storage", (event) => {
     if (event.key === PROFILE_SWITCH_KEY) window.location.reload();
   });
@@ -17,21 +19,35 @@ export async function initWeb() {
     if (error.code === "profile" || error.status === 401) return { needsProfile: true };
     throw error;
   }
+  const announce = (keys) => window.dispatchEvent(new CustomEvent("streambert:storage-changed", { detail: { keys } }));
   const storage = createServerStorage({
     initial: boot.storage,
     fixed: { downloadPath: boot.downloadDir, downloaderFolder: boot.downloaderDir },
-    post: (change) => apiRequest("/api/storage", { clientId: getClientId(), change }),
+    post: (change, mutationId) => apiRequest("/api/storage", { clientId: getClientId(), change, mutationId }),
+    onChange: announce,
   });
-  const announce = (keys) => window.dispatchEvent(new CustomEvent("streambert:storage-changed", { detail: { keys } }));
+  let reconnecting = false;
+  let bufferedEvents = [];
+  const handle = (apply, payload) => {
+    if (reconnecting) bufferedEvents.push(() => announce(apply(payload)));
+    else announce(apply(payload));
+  };
   installWebBridge(boot, {
     flushStorage: storage.flush,
-    onStorageChanged: (change) => announce(storage.applyRemote(change)),
+    onStorageChanged: (change) => handle(storage.applyRemote, change),
+    onStorageAck: (ack) => handle((payload) => storage.acknowledge(payload), ack),
     onReconnect: async () => {
+      if (reconnecting) return;
+      reconnecting = true;
       try {
         announce(storage.replace((await apiRequest("/api/bootstrap")).storage));
-        await storage.flush();
         window.dispatchEvent(new Event("streambert:downloads-refresh"));
-      } catch {}
+      } catch {} finally {
+        reconnecting = false;
+        for (const event of bufferedEvents) event();
+        bufferedEvents = [];
+        void storage.flush();
+      }
     },
   });
   const { setStorageBackend } = await import("../utils/storage");

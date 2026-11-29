@@ -6,7 +6,7 @@ import { mapPlayerKey } from "../web/playerKeys";
 import { isAndroidApp } from "../web/androidApp";
 import { pickInDirection } from "../utils/gamepadSpatialNav";
 import { trackLanguage } from "../web/subtitleLabel";
-import { activeSkipSegment, fetchSkipSegments } from "../web/skipSegments";
+import { activeSkipSegment, fetchSkipSegments, hasReachedCredits } from "../web/skipSegments";
 import { storage, STORAGE_KEYS } from "../utils/storage";
 import { usePictureInPicture } from "../web/usePictureInPicture";
 import { usePictureBox, useSubtitles } from "../web/usePlayerSubtitles";
@@ -121,6 +121,7 @@ function Player({
   const callbacks = useRef({});
   callbacks.current = { onProgress, onEnded, onError, t };
   const resume = useRef(startAt);
+  const reportedCredits = useRef(false);
   const hideTimer = useRef(null);
   const hintTimer = useRef(null);
   const lastDown = useRef(null);
@@ -147,9 +148,8 @@ function Player({
     videoRef, subtitles, pickedSubtitle, pictureInPicture.native, dash, dashTracks,
   );
   const picture = usePictureBox(videoRef);
-  const { tmdbId, mediaType, season, episode, malId, animeEpisode } = skipMedia || {};
+  const { tmdbId, mediaType, season, episode, malId, animeEpisode, creditsWatched = true } = skipMedia || {};
   const hasSkipMedia = Boolean(tmdbId || malId);
-  const skipEnabled = skipMode === "auto" || skipMode === "manual";
   const lookupDuration = Math.round(duration);
   const skipSegment = activeSkipSegment(skipSegments, at, duration);
   const attachSkipButton = useCallback((button) => {
@@ -160,21 +160,26 @@ function Player({
 
   useEffect(() => {
     setSkipSegments(EMPTY_SEGMENTS);
-    if (!skipEnabled || !hasSkipMedia || lookupDuration <= 0) return;
+    if (!hasSkipMedia || lookupDuration <= 0) return;
     const controller = new AbortController();
     fetchSkipSegments({ tmdbId, mediaType, season, episode, malId, animeEpisode,
       duration: lookupDuration, signal: controller.signal }).then((segments) => {
       if (!controller.signal.aborted) setSkipSegments(segments);
     });
     return () => controller.abort();
-  }, [src, tmdbId, mediaType, season, episode, malId, animeEpisode, lookupDuration, hasSkipMedia, skipEnabled]);
+  }, [src, tmdbId, mediaType, season, episode, malId, animeEpisode, lookupDuration, hasSkipMedia]);
 
   useEffect(() => {
     const video = videoRef.current;
+    if (creditsWatched && started && !video.seeking && !reportedCredits.current &&
+      hasReachedCredits(skipSegments, video.currentTime, video.duration)) {
+      reportedCredits.current = true;
+      callbacks.current.onProgress?.({ currentTime: video.currentTime, duration: video.duration, reachedCredits: true });
+    }
     if (skipMode !== "auto" || paused || video.paused || video.seeking) return;
     const segment = activeSkipSegment(skipSegments, video.currentTime, video.duration, { automatic: true });
     if (segment) video.currentTime = segment.endTime;
-  }, [skipMode, paused, at, duration, skipSegments]);
+  }, [skipMode, started, paused, at, duration, skipSegments, creditsWatched]);
 
   function showControls() {
     setControls(true);

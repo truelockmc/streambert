@@ -43,8 +43,8 @@ import {
 import { collectBackupData, restoreBackupData } from "../utils/backup";
 import { formatBytes } from "../utils/storage";
 import {
-  isTvRemoteModeEnabled,
   setTvRemoteModeEnabled,
+  useTvRemoteMode,
 } from "../utils/tvRemoteMode";
 
 // ── Custom Select ─────────────────────────────────────────────────────────────
@@ -1284,7 +1284,9 @@ function AppearanceSection() {
   const [gamepadEnabled, setGamepadEnabled] = useState(
     () => storage.get(STORAGE_KEYS.GAMEPAD_ENABLED) !== false,
   );
-  const [tvRemote, setTvRemote] = useState(isTvRemoteModeEnabled);
+  const tvRemoteEnabled = useTvRemoteMode();
+  const [tvRemote, setTvRemote] = useState(null);
+  const [tvRemoteSave, setTvRemoteSave] = useState("idle");
   const [accentInPlayer, setAccentInPlayer] = useState(
     () => storage.get(STORAGE_KEYS.ACCENT_IN_PLAYER) !== false,
   );
@@ -1335,7 +1337,8 @@ function AppearanceSection() {
     applyTheme("custom", next);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    setSaved(false);
     storage.set(STORAGE_KEYS.ACCENT_COLOR, accent);
     storage.set(STORAGE_KEYS.ACCENT_IN_PLAYER, accentInPlayer);
     storage.set(STORAGE_KEYS.FONT_SIZE, fontSize);
@@ -1343,7 +1346,6 @@ function AppearanceSection() {
     storage.set(STORAGE_KEYS.REDUCE_ANIMATIONS, noAnim ? 1 : 0);
     storage.set(STORAGE_KEYS.GAMEPAD_ENABLED, gamepadEnabled);
     window.dispatchEvent(new CustomEvent("streambert:gamepad-settings-changed"));
-    setTvRemoteModeEnabled(tvRemote);
     storage.set(STORAGE_KEYS.THEME, theme);
     if (theme === "custom") {
       storage.set(STORAGE_KEYS.CUSTOM_THEME_VARS, customVars);
@@ -1361,6 +1363,18 @@ function AppearanceSection() {
     committedRef.current = { accent, theme, customVars };
     // Notify App.jsx so playerSettings prop (accent + lang) is refreshed
     window.dispatchEvent(new CustomEvent("streambert:player-settings-changed"));
+    // The TV remote setting is saved last: on Android it may have to ask the
+    // app whether this is a TV first, and that failing must not drop the
+    // settings above.
+    if (tvRemote !== null) {
+      setTvRemoteSave("saving");
+      if (!(await setTvRemoteModeEnabled(tvRemote))) {
+        setTvRemoteSave("failed");
+        return;
+      }
+      setTvRemoteSave("idle");
+      setTvRemote(null);
+    }
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   };
@@ -1698,7 +1712,9 @@ function AppearanceSection() {
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <Toggle value={tvRemote} onChange={setTvRemote} />
+          <Toggle value={tvRemote ?? tvRemoteEnabled} onChange={(value) => {
+            if (tvRemoteSave !== "saving") setTvRemote(value);
+          }} />
           <div>
             <div
               style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}
@@ -1714,9 +1730,12 @@ function AppearanceSection() {
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <button className="btn btn-primary" onClick={handleSave}>
+        <button className="btn btn-primary" onClick={handleSave} disabled={tvRemoteSave === "saving"}>
           {t("settings.common.save")}
         </button>
+        {tvRemoteSave === "failed" && (
+          <span role="alert">{t("settings.appearance.tvRemoteSaveFailed")}</span>
+        )}
         {saved && (
           <span style={{ fontSize: 13, color: "#48c774" }}>
             {t("settings.common.savedCheck")}

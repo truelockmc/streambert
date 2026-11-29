@@ -60,7 +60,7 @@ export async function apiRequest(path, data, {
 
 export function installWebBridge(boot, {
   fetch = globalThis.fetch, EventSource = globalThis.EventSource, window = globalThis.window,
-  onStorageChanged, onReconnect, flushStorage,
+  onStorageChanged, onStorageAck, onReconnect, flushStorage,
 } = {}) {
   clientId = null;
   const source = new EventSource(boot.profile ? `/api/events?profile=${encodeURIComponent(boot.profile.id)}` : "/api/events");
@@ -80,6 +80,7 @@ export function installWebBridge(boot, {
       source.close();
       window.location.reload();
     } else if (channel === "storage-changed") onStorageChanged?.(payload);
+    else if (channel === "storage-ack") onStorageAck?.(payload);
     else for (const handler of listeners.get(channel) || []) handler(payload);
   };
   source.onerror = () => {
