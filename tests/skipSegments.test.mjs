@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activeSkipSegment, fetchSkipSegments } from "./skipSegments.js";
+import { activeSkipSegment, fetchSkipSegments } from "../src/web/skipSegments.js";
 
 test("episode skip lookup uses the playback duration and preserves post-credit scenes", async (context) => {
   const request = context.mock.method(globalThis, "fetch", async () => Response.json({
