@@ -3,8 +3,6 @@
 // filtered here (TMDB search takes no filters). Without text, matching titles
 // are browsed with TMDB /discover, which applies most filters server side;
 // every result is still checked here so both paths agree.
-//
-// Based on the idea and filter set of truelockmc/streambert#219.
 
 import { isAnimeContent, tmdbFetch } from "./api";
 import { localDate } from "./dates";
