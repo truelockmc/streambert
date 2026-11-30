@@ -94,8 +94,10 @@ test("latest episodes share a six-hour device cache and saved Home layouts appen
 
   assert.deepEqual(loadHomeLayout().order.slice(0, 2), ["continue", "newEpisodes"]);
   localStorage.setItem("streambert_homeRowOrder", JSON.stringify(["topRated", "trendingTV", "trendingMovies", "recommended", "continue"]));
-  assert.equal(loadHomeLayout().order.at(-1), "newEpisodes");
+  // Rows the saved layout doesn't know yet are appended in their default order
+  assert.deepEqual(loadHomeLayout().order.slice(-3), ["newEpisodes", "trendingAnime", "recommendedAnime"]);
   assert.equal(loadHomeLayout().visible.newEpisodes, true);
+  assert.equal(loadHomeLayout().visible.trendingAnime, true);
 });
 
 test("TMDB episode groups and AniList splits resolve to the same keys as TVPage", async (t) => {
