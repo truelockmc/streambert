@@ -341,7 +341,9 @@ export default function HomePage({
         }
 
         // Render a section as a flat cards-grid (list view)
-        const renderList = (key, title, titleHighlight, items) => {
+        // `select` is what a card click does: open the title (default), or open
+        // and start playing it (rows of specific episodes).
+        const renderList = (key, title, titleHighlight, items, select = onSelect) => {
           if (!items || items.length === 0) return null;
           return (
             <div key={key} className="section">
@@ -366,7 +368,7 @@ export default function HomePage({
                     <MediaCard
                       key={`${item.media_type}_${item.id}`}
                       item={item}
-                      onClick={() => onSelect(item)}
+                      onClick={() => select(item)}
                       progress={0}
                       watched={watched}
                       onMarkWatched={onMarkWatched}
@@ -389,7 +391,10 @@ export default function HomePage({
           if (items.length === 0) return null;
           // Always a row of cards like Continue Watching, so every new
           // episode is visible at once (a carousel shows one at a time).
-          return renderList(id, t("home.rows.newEpisodes"), null, items);
+          // Like Continue Watching, a card opens the show and plays that episode,
+          // first offering to catch up if earlier episodes are unwatched.
+          return renderList(id, t("home.rows.newEpisodes"), null, items,
+            (item) => onSelect({ ...item, autoPlay: true, checkCaughtUp: true }));
         }
 
         if (id === "recommended") {
