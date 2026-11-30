@@ -6,20 +6,24 @@
 [![GitHub](https://img.shields.io/badge/GitHub-Awu05%2Fstreambert-181717?style=for-the-badge&logo=github)](https://github.com/Awu05/streambert)
 [![Docker](https://img.shields.io/badge/Docker-ghcr.io%2Fawu05%2Fstreambert-2496ED?style=for-the-badge&logo=docker)](docker/README.md)
 # Streambert
-A cross-platform Electron Desktop App to stream and download any Movie, TV Series or Anime in the World. Zero Ads and Tracking[*](#privacy-disclaimer) <br></br>
-<a href="https://trendshift.io/repositories/31115" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/31115" alt="truelockmc%2Fstreambert | Trendshift" width="250" height="55"/></a>
+Stream and download any Movie, TV Series or Anime in the World. Zero Ads and Tracking[*](#privacy-disclaimer)
+
+Streambert runs as a desktop app on Windows, macOS and Linux, as a self-hosted web app (Docker) that you use from any browser, phone or TV, and as an Android and Android TV app that connects to that web app.
+
+**[Installation](#installation)** · [Windows](#windows) · [macOS](#macos) · [Linux](#linux-manual-deb--rpm--appimage--pacman) · [Docker](#self-hosted-web-app-docker) · [Android](#android--android-tv) · [Requirements](#requirements) · [Build from source](#building-from-source)
 
 ![Logo](public/logo.svg)
 
-[Installation](#requirements)
 
 ## Why Streambert?
 - 🎦 **Streaming:** Stream any Movie, Anime or TV Series from around the World.
 - 📥 **Downloading:** Download anything you want to watch.
 - 📃 **Subtitles:** Download and manage Subtitles.
-- ⚙️ **Customizability:** Customize the Interface and Features to your unique needs.
-- 📚 **Library:** Track what you watched, save stuff you want to watch and manage your Downloads.
-- ✨ **Trending:** Discover new things to Watch every Day.
+- 📺 **Any screen:** Desktop app, browser, phone, Android TV, with TV remote and gamepad navigation.
+- 👪 **Profiles:** In the web app, everyone in the household gets their own library and history, with PINs and Kids profiles.
+- ⚙️ **Customizability:** Customize the Interface, the Home page and the list of streaming sources.
+- 📚 **Library:** Track what you watched, keep a Watchlist and pick up where you left off.
+- ✨ **Discover:** Trending, New Episodes of the shows you follow, recommendations, anime rows and a search with filters.
 - 🛡️ **Privacy:** Completely Ads and Tracker free, forever.
 - ⚡ **Speed:** Stream faster than any Browser can, download with multithreading.
 
@@ -32,31 +36,61 @@ A cross-platform Electron Desktop App to stream and download any Movie, TV Serie
 ![Customize](screenshots/customize-2.png)
 ![Download Subtitles](screenshots/subs.png)
 ![Download Everything](screenshots/download.png)
----
-[![Stargazers](https://reporoster.com/stars/dark/truelockmc/streambert)](https://github.com/truelockmc/streambert/stargazers)
+
 ---
 ## Streaming
-The Application gets video streams from different hosters/aggregators, see the built-in list in [sources.js](src/shared/sources.js). You can edit, add and test sources in **Settings → Sources**. <br></br>
-It fetches Information for Images, Info Texts, Search and Homepage from [tmdb](https://www.themoviedb.org/).
+The App gets video streams from third-party hosters/aggregators. It comes with a built-in list of sources, and you decide which ones it uses.
+
+In **Settings → Sources** you can reorder, edit, add and delete sources, test one or all of them against sample titles, and export or import the list. The web app finds each source's stream (HLS, MP4 or DASH) and plays it in its own player, without the provider's page.
+
+Information, images, search and the Home page come from [TMDB](https://www.themoviedb.org/).
+
+---
+
+## Watching
+- **Continue Watching:** a card opens the title and starts playing where you left off.
+- **New Episodes:** shows from your Continue Watching, Watchlist and the shows you recently caught up on that aired a new episode in the last two weeks. A card plays that episode; if you haven't watched the episodes before it, Streambert first asks whether to pick up where you left off or play the newest one.
+- **Autoplay:** the next episode starts after a short countdown (configurable in Settings).
+- **Intro and ending skipping** for anime (from [AniSkip](https://aniskip.com/)).
+- **Picture-in-picture** with subtitles, in the web app's player.
+- **Title pages** show the cast, the rest of a movie's collection, "More like this" and details such as director, studios, budget and box office.
+
+## Discover
+- **Home rows:** Continue Watching, New Episodes, Recommended for You, Trending Movies, Trending Series, Trending Anime, Recommended Anime and Top Rated. Reorder or hide them and pick carousel or list view in Settings. Carousels can be dragged or swiped.
+- **Search with filters:** narrow search results, or browse without typing anything, by type, category (live action, anime, cartoon, donghua, documentary, kids & family, reality & talk shows, K-drama, Indian cinema), genre, original language, release years and minimum rating, sorted the way you want. Filters are remembered until you reset them.
+- **Library:** Continue Watching, your Watchlist (with a Completed list) and your watch history.
+- **Age ratings:** set an age limit and titles above it are hidden or locked.
+
+## TVs, phones and controllers
+- **TV remote / keyboard mode:** move around with the arrow keys and OK, and use Back to close dialogs and pages. On Android TV it is on by default.
+- **Gamepad navigation** with a controller.
+- **Phones:** the web app switches to a phone layout with a bottom tab bar and touch-friendly controls.
+- **Other players:** the web app can open a stream in VLC, Infuse or another app.
+
+## Profiles (web app)
+The web app asks **Who's watching?** after sign-in. Each profile has its own history, Continue Watching, library and preferences, and can have a four-digit PIN. Kids profiles get a rating limit chosen by the main profile. The main profile manages the other profiles, the sources and the household settings, and can see and clean up everyone's downloads. See the [Docker guide](docker/README.md#profiles).
 
 ---
 
 ## Downloading
-You can download those Video Streams because the Program sources Links to their .m3u8 Playlist Files ([similar to this Browser Extension](https://addons.mozilla.org/en-US/firefox/addon/m3u8-link-finder/)). <br></br>
+You can download those Video Streams because the Program finds the links to their playlist files ([similar to this Browser Extension](https://addons.mozilla.org/en-US/firefox/addon/m3u8-link-finder/)). <br></br>
 Once you click 'Download' these Links are used to download the Full Movie/TV Episode using [this Program](https://github.com/truelockmc/vid-dl-cli-only). You can then watch them In-App or take the Files on any Storage Medium you want.
+
+In the web app, downloads belong to the profile that started them, and watched downloads can be deleted automatically after a set number of days or when a space limit is reached.
 
 ---
 
 ## Anime
-You can also watch Anime, the App checks if a Movie or Series is an Anime and then sources its Metadata from [AniList](https://anilist.co/) instead of [tmdb](https://www.themoviedb.org/). <br></br>
-Media Files for Animes are scraped from AllManga.to (i stole this mechanic from [ani-cli](https://github.com/pystardust/ani-cli)). The App directly gets .mp4 Files and doesnt evem show you the AllManga website, you can also download these Files, just like any other Content.
+The App checks whether a Movie or Series is an Anime (animation from Japan). For anime, it uses [AniList](https://anilist.co/) to match TMDB's seasons and episodes to the way the anime is actually released, and plays it from an anime source, with subtitles and a dub option. Anime can be downloaded like any other content.
 
+---
 
 ## Requirements
 
 - [Node.js](https://nodejs.org/) (>=22.12.0) installed (only if you aren't using [prebuilt Binaries](https://github.com/Awu05/streambert/releases/latest))
 - A free TMDB API Read Access Token ([Guide on how to get one](tmdb-tutorial.md))
-- For downloading, [this Program](https://github.com/truelockmc/vid-dl-cli-only/releases/latest) somewhere on your PC and [ffmpeg](https://ffmpeg.org/download.html) installed
+- For downloading on the desktop app, [this Program](https://github.com/truelockmc/vid-dl-cli-only/releases/latest) somewhere on your PC and [ffmpeg](https://ffmpeg.org/download.html) installed (the Docker image includes both)
+- Optional: a free Wyzie key to search for more subtitles ([Guide](wyzie-tutorial.md))
 
 ---
 ## Installation
@@ -67,11 +101,66 @@ Desktop installers are attached to each [release](https://github.com/Awu05/strea
 
 ### Self-hosted web app (Docker)
 
-Run Streambert on a server and use it from any browser, phone or TV. See the [Docker guide](docker/README.md).
+Run Streambert on a server and use it from any browser, phone or TV. Images for `linux/amd64` and `linux/arm64` are published to `ghcr.io/awu05/streambert` with each release. You need [Docker](https://docs.docker.com/get-docker/) with Docker Compose.
+
+**1. Get the compose file and settings template.** Clone this repository, or download [`docker-compose.yml`](docker-compose.yml) and [`.env.example`](.env.example) into a folder of their own.
+
+**2. Create your settings.** Copy the template and set a password:
+```bash
+cp .env.example .env
+# edit .env and set STREAMBERT_PASSWORD
+```
+
+**3. Start it:**
+```bash
+docker compose pull      # the published image
+docker compose up -d     # or `docker compose up -d --build` to build from source
+```
+
+**4. Sign in.** Open `http://<server-ip>:8080`, sign in with your password, choose a profile, and enter your TMDB read access token when asked ([guide](tmdb-tutorial.md)). For access away from home, use Tailscale or a reverse proxy with HTTPS, and keep the port off the public internet.
+
+To update, run `docker compose pull && docker compose up -d`. Your data stays in `./config`.
+
+#### Environment variables
+
+Set these in `.env`, then run `docker compose up -d` again to apply them.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `STREAMBERT_PASSWORD` | **Required** | The password you sign in with. Changing it signs every device out. |
+| `STREAMBERT_WEB_PORT` | `8080` | Port on the host for `http://<server>:<port>`. |
+| `STREAMBERT_MAX_HIDDEN_PAGES` | `2` | How many streams can be looked up at once; more requests wait their turn. `2` suits a Raspberry Pi; raise it on a bigger server. |
+| `STREAMBERT_LOW_RAM` | `1` | `1` limits memory use. Set `0` if you raise `STREAMBERT_MAX_HIDDEN_PAGES` above `2`. |
+| `STREAMBERT_RESET_MAIN_PIN` | `0` | Set to `1` for one start to remove a forgotten main-profile PIN, then remove it again. |
+| `PUID` / `PGID` | `1000` | User and group that own `./config` and `./downloads` on the host (`id -u`, `id -g`). |
+| `TZ` | `Etc/UTC` | Server time zone, e.g. `Europe/Berlin`. |
+
+| Folder on the host | In the container | Holds |
+| --- | --- | --- |
+| `./config` | `/config` | Profiles, libraries, watch history, credentials and app data. |
+| `./downloads` | `/config/Downloads` | Downloads. The downloader and ffmpeg are included in the image. |
+
+<details>
+<summary>Without Docker Compose</summary>
+
+```bash
+docker run -d --name streambert --restart unless-stopped \
+  --shm-size=1g \
+  -p 8080:8080 \
+  -e STREAMBERT_PASSWORD='choose-a-password' \
+  -e PUID="$(id -u)" -e PGID="$(id -g)" -e TZ=Etc/UTC \
+  -v "$PWD/config:/config" \
+  -v "$PWD/downloads:/config/Downloads" \
+  ghcr.io/awu05/streambert:latest
+```
+`--shm-size=1g` is required: the server runs Chromium, which needs more shared memory than Docker's default.
+</details>
+
+Profiles, playback on phones and TVs, Raspberry Pi notes and building the image yourself are covered in the [Docker guide](docker/README.md).
 
 ### Android / Android TV
 
-The Android app connects to your self-hosted Streambert web server and supports TV remotes, phones, and tablets. Android releases include a signed APK when the app changes. See the [Android guide](android/README.md) for installation, setup, and builds.
+The Android app connects to your self-hosted Streambert web server and supports TV remotes, phones, and tablets. Android releases include a signed APK when the app changes, and the app can update itself. See the [Android guide](android/README.md) for installation, setup, and builds.
 
 ### Linux, Manual (.deb / .rpm / .AppImage / .pacman)
 
@@ -138,6 +227,8 @@ or (build all platforms at once)
 npm run dist
 ```
 
+To run the tests, use `npm test`. The Docker image is built with `docker compose up -d --build` (see the [Docker guide](docker/README.md#releases-and-building)) and the Android app as described in the [Android guide](android/README.md#build-with-docker).
+
 > [!IMPORTANT]
 > If you are building/installing on Arch Linux and encounter errors, you may need these libraries:
 > - **libcrypt.so.1 error:** `sudo pacman -S libxcrypt-compat`
@@ -151,10 +242,6 @@ Forks may be created but they MUST stay open-sourced.
 ## Contributing
 Everyone is welcome to contribute to this project.
 Before contributing please make sure to read the [Contributing Guidelines](CONTRIBUTING.md) and act accordingly.
-
-You can also help translating this app into your language on [weblate](https://hosted.weblate.org/projects/streambert/)!
-
-[![Translation status](https://hosted.weblate.org/widget/streambert/desktop-app/horizontal-auto.svg?sort=percent)](https://hosted.weblate.org/engage/streambert/)
 
 ## Privacy Disclaimer
 Streambert itself does not collect ANY data. There is no centralized service which the app relies on.
@@ -183,92 +270,31 @@ This application is provided "as is" for educational purposes. The developer:
 - Does not control third-party content providers
 - Encourages users to support content creators through legal means
 
-[![RepoStars](https://repostars.dev/api/embed?repo=truelockmc%2Fstreambert&theme=dark)](https://repostars.dev/?repos=truelockmc%2Fstreambert&theme=dark)
-
 <details>
     <summary>Project Structure</summary>
-    
+
 ```
 Project Root
-├── index.html
-├── main.js
-├── package.json
-├── preload.js
-├── vite.config.js
-├── LICENSE
-├── README.md
-├── public
-│   ├── icon.png
-│   ├── installer-sidebar.bmp
-│   └── logo.svg
-├── screenshots
-│   ├── adblock.png
-│   ├── anime.png
-│   ├── api-settings_tmdb.png
-│   ├── application_tmdb.png
-│   ├── download.png
-│   ├── icon.png
-│   ├── movie.png
-│   ├── personal-use_tmdb.png
-│   ├── series.png
-│   ├── setup.png
-│   ├── signup_tmdb.png
-│   ├── subs.png
-│   ├── token_tmdb.png
-│   └── trending.png
+├── index.js                 Electron main process (also the web app's server)
+├── preload.js, popout-preload.js   Preload bridges
+├── index.html, vite.config.js
+├── Dockerfile, docker-compose.yml, .env.example   Docker image and its settings
+├── public/                  Icons and logo
+├── screenshots/             README and guide images
+├── docker/                  Docker guide and container files
+├── android/                 Android / Android TV app (connects to the web app)
+├── .github/workflows/       Tests, desktop installers, Docker images, Android APK
+├── tests/                   Unit tests (npm test) and manual runtime checks
 └── src
-    ├── App.jsx
-    ├── main.jsx
-    ├── components
-    │   ├── BlockedStatsModal.jsx
-    │   ├── CloseConfirmModal.jsx
-    │   ├── DownloadModal.jsx
-    │   ├── ErrorBoundary.jsx
-    │   ├── Icons.jsx
-    │   ├── KeyboardShortcutsModal.jsx
-    │   ├── MediaCard.jsx
-    │   ├── SearchModal.jsx
-    │   ├── SetupScreen.jsx
-    │   ├── Sidebar.jsx
-    │   ├── SubtitleDownloaderModal.jsx
-    │   ├── TrailerModal.jsx
-    │   ├── TrendingCarousel.jsx
-    │   ├── UpdateModal.jsx
-    │   └── WindowTitlebar.jsx
-    ├── ipc
-    │   ├── allmanga.js
-    │   ├── blockStats.js
-    │   ├── downloads.js
-    │   ├── player.js
-    │   ├── storage.js
-    │   └── subtitles.js
-    ├── pages
-    │   ├── DownloadsPage.jsx
-    │   ├── HomePage.jsx
-    │   ├── LibraryPage.jsx
-    │   ├── MoviePage.jsx
-    │   ├── SettingsPage.jsx
-    │   └── TVPage.jsx
-    ├── styles
-    │   ├── global.css
-    │   └── fonts
-    │       ├── bebas-neue-regular.woff2
-    │       ├── dm-sans-300.woff2
-    │       ├── dm-sans-500.woff2
-    │       ├── dm-sans-600.woff2
-    │       └── dm-sans-regular.woff2
-    └── utils
-        ├── ageRating.js
-        ├── aniSkip.js
-        ├── api.js
-        ├── appearance.js
-        ├── backup.js
-        ├── episodeMappings.js
-        ├── homeLayout.js
-        ├── storage.js
-        ├── subtitles.js
-        ├── updates.js
-        ├── useBlockedStats.js
-        └── useRatings.js
+    ├── App.jsx, main.jsx
+    ├── components/          UI pieces: players, carousels, search, dialogs, settings
+    ├── pages/               Home, Movie, TV, Library, Downloads, Settings
+    ├── ipc/                 Desktop features: downloads, player, stream proxy, anime, subtitles
+    ├── server/              Web app server: sign-in, profiles, stream resolving, files, downloads
+    ├── web/                 Browser-side code for the web app and Android app
+    ├── shared/              Code used by both, such as the streaming source list
+    ├── utils/               Data, storage, TMDB/AniList, navigation, ratings, search, Home rows
+    ├── locales/             Translations
+    └── styles/              CSS and fonts
 ```
 </details>

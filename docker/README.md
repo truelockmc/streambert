@@ -49,10 +49,10 @@ Main chooses a rating limit and country for each Kids profile. The browser appli
 Adults see the downloads they started. Main can view and filter all downloads by owner and bulk-delete selected items. Existing downloads belong to Main. Automatic clean-up runs on startup and hourly, deleting watched downloads after seven days by default. Main can change the delay or set a space limit in **Settings → Downloads**.
 ## Playback
 
-The browser sources are VidFast and Aether for movies and TV, VidNest for TV, and HiAnime for anime. In the player, **Options → Source** shows which sources work for the current title.
+Movies, series and anime each have their own built-in sources. In the player, **Options → Source** shows which sources work for the current title.
 
 - **Phones:** the app switches to a phone layout with a bottom tab bar. iPhones need iOS 17.1 or later for the best playback. If the browser blocks autoplay with sound, the video starts muted with a **Tap to unmute** button.
-- **Subtitles:** HiAnime subtitles and the subtitles of downloads start on. Change them in **Options → Subtitles**, or search for more in **Options → Find subtitles** (needs a Wyzie key in Settings).
+- **Subtitles:** anime subtitles and the subtitles of downloads start on. Change them in **Options → Subtitles**, or search for more in **Options → Find subtitles** (needs a Wyzie key in Settings).
 - **TVs:** turn on TV remote mode in **Settings**. In the player, OK plays and pauses, Left and Right skip 10 seconds, Up moves to the player controls, and Back steps out of the controls, then closes the player.
 - **Other apps:** **Options → Open in another app** launches VLC, Infuse, or the Android app chooser, or copies a link. Links expire after six hours, and progress isn't tracked there. [Infuse links](https://support.firecore.com/hc/en-us/articles/215090997-API-for-Third-Party-Apps-Services) · [Android browser intents](https://developer.chrome.com/docs/android/intents)
 - **Downloads:** downloaded files play in the browser from the Downloads page. Files the downloader saved as MPEG-TS are repackaged to MP4 (no re-encoding) the first time they're played, which takes a few seconds.
@@ -79,7 +79,7 @@ The runtime image holds only what the server needs: the Electron app (run with C
 
 A Raspberry Pi 4 or 5 with a 64-bit OS and at least 4 GB of RAM is recommended. Keep the default two resolver slots.
 
-An ARM64 smoke test on Docker Desktop under QEMU (with an earlier build that still used Xvfb, and `--no-zygote` passed as a container argument) passed login, shared progress, HiAnime playback and seeking, and playback of a generated MP4. VidFast and Aether stream discovery timed out under emulation. Native Raspberry Pi hardware remains untested. [QEMU Chromium startup discussion](https://lists.nongnu.org/archive/html/qemu-devel/2021-04/msg05450.html)
+An ARM64 smoke test on Docker Desktop under QEMU (with an earlier build that still used Xvfb, and `--no-zygote` passed as a container argument) passed login, shared progress, anime playback and seeking, and playback of a generated MP4. Stream discovery for the movie and TV sources timed out under emulation. Native Raspberry Pi hardware remains untested. [QEMU Chromium startup discussion](https://lists.nongnu.org/archive/html/qemu-devel/2021-04/msg05450.html)
 
 ## Notes
 
