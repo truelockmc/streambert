@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isDragging, canScroll, skipsDragScroll, enableDragScroll } from "../src/utils/dragScroll.js";
+import { isDragging, isSideways, canScroll, skipsDragScroll, leavesToSwipe, enableDragScroll } from "../src/utils/dragScroll.js";
 
 // Minimal browser globals for enableDragScroll
-function setupDom() {
+function setupDom(closest = () => null) {
   const handlers = {};
   globalThis.HTMLElement = function () {};
   const scroller = Object.assign(Object.create(HTMLElement.prototype), {
@@ -15,7 +15,7 @@ function setupDom() {
     addEventListener: (t, fn) => (handlers[t] ||= []).push(fn),
     removeEventListener: () => {},
   };
-  const target = { closest: () => null, parentElement: scroller };
+  const target = { closest, parentElement: scroller };
   const fire = (t, e) => (handlers[t] || []).forEach((fn) => fn({ preventDefault() {}, target, button: 0, buttons: 1, ...e }));
   return { scroller, fire };
 }
@@ -68,6 +68,39 @@ test("a cancelled touch stops the drag", () => {
   fire("pointermove", { clientX: 0, clientY: 200 });
   fire("pointercancel", {});
   fire("pointermove", { clientX: 0, clientY: 0 });
+  assert.equal(scroller.scrollTop, 200);
+  off();
+});
+
+test("leavesToSwipe: sideways drags on a [data-swipe-x] element are left to it", () => {
+  const inCarousel = { closest: (sel) => (sel === "[data-swipe-x]" ? {} : null) };
+  const onArrow = { closest: () => ({}) }; // inside the carousel and a button
+  const elsewhere = { closest: () => null };
+  assert.equal(leavesToSwipe(inCarousel, 20, 5), true);
+  assert.equal(leavesToSwipe(inCarousel, 6, 6), true); // a tie is sideways, for both handlers
+  assert.equal(leavesToSwipe(inCarousel, 5, 20), false); // vertical still scrolls
+  assert.equal(leavesToSwipe(onArrow, 20, 5), false);
+  assert.equal(leavesToSwipe(elsewhere, 20, 5), false);
+  assert.equal(leavesToSwipe(null, 20, 5), false);
+  assert.equal(isSideways(6, 6), true);
+  assert.equal(isSideways(5, 6), false);
+});
+
+test("on a swipe element, sideways drags don't scroll and vertical ones still do", () => {
+  const swipeOnly = (sel) => (sel === "[data-swipe-x]" ? {} : null);
+  let { scroller, fire } = setupDom(swipeOnly);
+  let off = enableDragScroll();
+  fire("pointerdown", { clientX: 100, clientY: 300 });
+  fire("pointermove", { clientX: 60, clientY: 290 });
+  fire("pointermove", { clientX: 0, clientY: 250 });
+  assert.equal(scroller.scrollTop, 100);
+  fire("pointerup", {});
+  off();
+
+  ({ scroller, fire } = setupDom(swipeOnly));
+  off = enableDragScroll();
+  fire("pointerdown", { clientX: 100, clientY: 300 });
+  fire("pointermove", { clientX: 95, clientY: 200 });
   assert.equal(scroller.scrollTop, 200);
   off();
 });

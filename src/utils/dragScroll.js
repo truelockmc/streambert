@@ -5,6 +5,17 @@
 const THRESHOLD = 8;
 const SKIP =
   'input, textarea, select, webview, [contenteditable="true"], [draggable="true"]';
+// Elements that handle horizontal drags themselves (the home carousel):
+// a sideways drag there is left to them, an upward/downward one still scrolls.
+// Buttons inside them don't swipe, so drags starting on one scroll as usual.
+const SWIPE_X = "[data-swipe-x]";
+
+// The one rule for "this drag is horizontal", shared with swipe handlers so
+// a diagonal drag is never claimed by both.
+export const isSideways = (dx, dy) => Math.abs(dx) >= Math.abs(dy);
+
+export const leavesToSwipe = (target, dx, dy) =>
+  isSideways(dx, dy) && !!target?.closest?.(SWIPE_X) && !target.closest("button");
 
 export const isDragging = (dx, dy) => Math.hypot(dx, dy) >= THRESHOLD;
 
@@ -37,6 +48,7 @@ export function enableDragScroll() {
   const onDown = (e) => {
     if (e.button !== 0 || skipsDragScroll(e.target)) return;
     start = {
+      target: e.target,
       x: e.clientX,
       y: e.clientY,
       lastX: e.clientX,
@@ -54,8 +66,12 @@ export function enableDragScroll() {
     if (!start) return;
     // Released outside the window (no pointerup seen): stop scrolling
     if (!(e.buttons & 1)) return reset();
-    if (!dragging && !isDragging(e.clientX - start.x, e.clientY - start.y))
-      return;
+    if (!dragging) {
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      if (!isDragging(dx, dy)) return;
+      if (leavesToSwipe(start.target, dx, dy)) return reset();
+    }
     dragging = true;
     if (start.sy) start.sy.scrollTop -= e.clientY - start.lastY;
     if (start.sx) start.sx.scrollLeft -= e.clientX - start.lastX;

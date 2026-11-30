@@ -1,10 +1,29 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, memo } from "react";
+import { flushSync } from "react-dom";
 import { imgUrl, isAnimeContent } from "../utils/api";
+import { isDragging, isSideways } from "../utils/dragScroll";
 import { StarIcon, ChevronLeftIcon, ChevronRightIcon } from "./Icons";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 const scaleAt = (distance) => Math.max(0.55, 1 - 0.15 * distance);
+
+// A flick (a release shorter than one slot) moves one title when it travels
+// at least FLICK_MIN_PX and was moving faster than FLICK_VELOCITY px/ms,
+// measured over the last FLICK_WINDOW_MS so lift-off jitter doesn't count.
+const FLICK_MIN_PX = 20;
+const FLICK_VELOCITY = 0.4;
+const FLICK_WINDOW_MS = 100;
+
+// Average px/ms over the samples in the window before `now`; 0 if the
+// pointer had stopped before it was released.
+function flickVelocity(samples, now) {
+  const recent = samples.filter((s) => now - s.t <= FLICK_WINDOW_MS);
+  if (recent.length < 2) return 0;
+  const first = recent[0];
+  const last = recent[recent.length - 1];
+  return last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0;
+}
 
 // Poster size and slot positions for a track `width` px wide, the same for
 // every row. Posters grow with the width, and as many fit as the room allows
@@ -179,11 +198,14 @@ export default function TrendingCarousel({
   const [active, setActive] = useState(0);
   const [direction, setDirection] = useState(1);
   const [animating, setAnimating] = useState(false);
+  const [dragging, setDragging] = useState(false);
 
   const intervalRef = useRef(null);
   const isFocusedRef = useRef(false);
   const wheelThrottle = useRef(false);
-  const touchStartX = useRef(null);
+  const dragRef = useRef(null);
+  const suppressClickRef = useRef(false);
+  const trackRef = useRef(null);
   const containerRef = useRef(null);
   const animTimeout = useRef(null);
   const sectionRef = useRef(null);
@@ -210,16 +232,21 @@ export default function TrendingCarousel({
 
   // ── Navigation ─────────────────────────────────────────────────────────────
 
+  // `instant`: no slide-in animation (steps taken while dragging).
   const go = useCallback(
-    (idx) => {
+    (idx, { instant = false } = {}) => {
       const next = ((idx % count) + count) % count;
       const curr = activeRef.current;
       if (next === curr) return;
       const fwd = (next - curr + count) % count;
-      setDirection(fwd <= count / 2 ? 1 : -1);
-      setAnimating(true);
       clearTimeout(animTimeout.current);
-      animTimeout.current = setTimeout(() => setAnimating(false), 420);
+      if (instant) {
+        setAnimating(false);
+      } else {
+        setDirection(fwd <= count / 2 ? 1 : -1);
+        setAnimating(true);
+        animTimeout.current = setTimeout(() => setAnimating(false), 420);
+      }
       activeRef.current = next;
       setActive(next);
     },
@@ -229,13 +256,19 @@ export default function TrendingCarousel({
   const goNext = useCallback(() => go(activeRef.current + 1), [go]);
   const goPrev = useCallback(() => go(activeRef.current - 1), [go]);
 
+  // Never cycles under a held pointer; the drag resumes it when it ends.
   const startCycle = useCallback(() => {
     clearInterval(intervalRef.current);
+    if (dragRef.current) return;
     intervalRef.current = setInterval(() => go(activeRef.current + 1), 4500);
   }, [go]);
 
-  // resetInterval: always restarts cycle (used after manual interaction)
-  const resetInterval = useCallback(() => startCycle(), [startCycle]);
+  // After manual interaction: restart the cycle, but only on the carousel
+  // that owns it (the most visible one), so other rows don't start cycling.
+  const resetInterval = useCallback(() => {
+    if (isFocusedRef.current) startCycle();
+    else clearInterval(intervalRef.current);
+  }, [startCycle]);
 
   // ── Focus-aware auto-cycle ─────────────────────────────────────────────────
   // Only the carousel that is MOST visible in .main cycles automatically.
@@ -307,7 +340,7 @@ export default function TrendingCarousel({
       if (!isHorizontal) return;
 
       e.preventDefault();
-      if (wheelThrottle.current) return;
+      if (wheelThrottle.current || dragRef.current) return;
       wheelThrottle.current = true;
       setTimeout(() => {
         wheelThrottle.current = false;
@@ -329,22 +362,129 @@ export default function TrendingCarousel({
     return () => el.removeEventListener("wheel", handleWheel);
   }, [handleWheel]);
 
-  // ── Touch ──────────────────────────────────────────────────────────────────
+  // ── Drag / swipe (mouse, touch, pen) ───────────────────────────────────────
+  // The selection follows the pointer: every slot-width dragged moves one
+  // title, and the track shifts by the remainder so it tracks the finger.
+  // A quick flick shorter than a slot still moves one title.
 
-  const onTouchStart = useCallback((e) => {
-    touchStartX.current = e.touches[0].clientX;
-  }, []);
-  const onTouchEnd = useCallback(
-    (e) => {
-      if (touchStartX.current === null) return;
-      const dx = e.changedTouches[0].clientX - touchStartX.current;
-      touchStartX.current = null;
-      if (Math.abs(dx) < 40) return;
-      dx < 0 ? goNext() : goPrev();
+  // Ends the current press. `release` is the pointerup event when the user
+  // let go normally (a flick only counts then); null when it was cancelled,
+  // lost, or abandoned.
+  const endDrag = useCallback(
+    (release) => {
+      const d = dragRef.current;
+      if (!d) return;
+      dragRef.current = null;
+      if (d.axis === "x") {
+        // The class goes first so the snap-back below gets its transition
+        flushSync(() => setDragging(false));
+        const track = trackRef.current;
+        if (track) track.style.transform = "";
+        if (release) {
+          const dx = release.clientX - d.x;
+          const vx = flickVelocity(d.samples, release.timeStamp);
+          if (d.steps === 0 && Math.abs(dx) >= FLICK_MIN_PX &&
+              Math.abs(vx) > FLICK_VELOCITY && Math.sign(vx) === Math.sign(dx)) {
+            go(d.start + (dx < 0 ? 1 : -1));
+          }
+        }
+        // The release must not also click the poster under the pointer
+        suppressClickRef.current = true;
+        setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 0);
+      }
       resetInterval();
     },
-    [goNext, goPrev, resetInterval],
+    [go, resetInterval],
   );
+
+  const onPointerDown = useCallback(
+    (e) => {
+      if (count <= 1 || !e.isPrimary) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (e.target.closest("button")) return;
+      // A new primary press means any earlier one ended without us seeing it
+      endDrag(null);
+      // Hold still while pressed, so the steps below count from this title
+      clearInterval(intervalRef.current);
+      dragRef.current = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        samples: [{ x: e.clientX, t: e.timeStamp }],
+        start: activeRef.current,
+        steps: 0,
+        axis: null,
+      };
+    },
+    [count, endDrag],
+  );
+
+  const onPointerMove = useCallback(
+    (e) => {
+      const d = dragRef.current;
+      if (!d || e.pointerId !== d.id) return;
+      // Mouse released somewhere we didn't hear about: the drag is over
+      if (e.pointerType === "mouse" && !(e.buttons & 1)) return endDrag(null);
+      const dx = e.clientX - d.x;
+      if (!d.axis) {
+        const dy = e.clientY - d.y;
+        if (!isDragging(dx, dy)) return;
+        // A mostly vertical drag is the page scrolling: let it go
+        if (!isSideways(dx, dy)) return endDrag(null);
+        d.axis = "x";
+        d.start = activeRef.current;
+        containerRef.current?.setPointerCapture?.(e.pointerId);
+        flushSync(() => setDragging(true));
+      }
+      d.samples.push({ x: e.clientX, t: e.timeStamp });
+      while (d.samples.length > 2 && e.timeStamp - d.samples[0].t > FLICK_WINDOW_MS) {
+        d.samples.shift();
+      }
+
+      const step = layout.xs[1] || layout.card;
+      const steps = Math.round(-dx / step);
+      if (steps !== d.steps) {
+        d.steps = steps;
+        // Commit the new selection now, so it paints in the same frame as
+        // the track offset below instead of one frame later
+        flushSync(() => go(d.start + steps, { instant: true }));
+      }
+      const track = trackRef.current;
+      if (track) track.style.transform = `translateX(${dx + steps * step}px)`;
+    },
+    [go, layout, endDrag],
+  );
+
+  const onPointerUp = useCallback(
+    (e) => {
+      if (dragRef.current?.id === e.pointerId) endDrag(e);
+    },
+    [endDrag],
+  );
+  const onPointerCancel = useCallback(
+    (e) => {
+      if (dragRef.current?.id === e.pointerId) endDrag(null);
+    },
+    [endDrag],
+  );
+  // Only the capture the drag itself took counts. Touch presses are also
+  // captured implicitly to the poster under the finger, and that release
+  // bubbles up here too: it is not the end of the drag.
+  const onLostPointerCapture = useCallback(
+    (e) => {
+      if (e.target === containerRef.current && dragRef.current?.axis &&
+          dragRef.current.id === e.pointerId) endDrag(null);
+    },
+    [endDrag],
+  );
+
+  const onClickCapture = useCallback((e) => {
+    if (!suppressClickRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, []);
 
   const handlePrev = useCallback(() => {
     goPrev();
@@ -425,8 +565,13 @@ export default function TrendingCarousel({
         className="carousel-wrapper"
         ref={containerRef}
         style={{ "--carousel-card": `${layout.card}px` }}
-        onTouchStart={onTouchStart}
-        onTouchEnd={onTouchEnd}
+        data-swipe-x={count > 1 ? "" : undefined}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        onLostPointerCapture={onLostPointerCapture}
+        onClickCapture={onClickCapture}
       >
         <button
           className="carousel-btn carousel-btn--left"
@@ -437,7 +582,8 @@ export default function TrendingCarousel({
         </button>
 
         <div
-          className={`carousel-track${animating ? ` carousel-track--dir-${direction > 0 ? "fwd" : "bwd"}` : ""}`}
+          ref={trackRef}
+          className={`carousel-track${animating ? ` carousel-track--dir-${direction > 0 ? "fwd" : "bwd"}` : ""}${dragging ? " carousel-track--dragging" : ""}`}
         >
           {slots.map(({ offset, idx }) => {
             const isCenter = offset === 0;

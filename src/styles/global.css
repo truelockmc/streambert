@@ -3414,6 +3414,8 @@ body.tv-remote .gamepad-focused {
     height: calc(var(--carousel-card, 170px) * 1.5 + 57px);
     overflow: hidden;
     user-select: none;
+    /* Horizontal drags move the selection; vertical ones still scroll */
+    touch-action: pan-y pinch-zoom;
 }
 
 .carousel-track {
@@ -3423,6 +3425,11 @@ body.tv-remote .gamepad-focused {
     display: flex;
     align-items: center;
     justify-content: center;
+    /* Snaps back after a drag; follows the pointer exactly during one */
+    transition: transform 0.25s ease;
+}
+.carousel-track--dragging {
+    transition: none;
 }
 
 /* Directional slide animation on auto-cycle */
@@ -3457,6 +3464,13 @@ body.tv-remote .gamepad-focused {
         transform 0.42s cubic-bezier(0.25, 0.46, 0.45, 0.94),
         opacity 0.42s ease;
     will-change: transform, opacity;
+}
+
+/* While dragging, slots jump straight to their new place so the track
+   offset alone follows the pointer */
+.carousel-track--dragging .carousel-item {
+    transition: none;
+    animation: none !important;
 }
 
 .carousel-track--dir-fwd .carousel-item--active.carousel-item--animating {
