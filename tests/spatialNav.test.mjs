@@ -76,3 +76,24 @@ test("the first highlight goes to something on screen, not a card scrolled above
   nav.ensureInitialFocus();
   assert.equal(nav.getGamepadFocus(), visible);
 });
+
+test("with nothing highlighted (a page just opened), the first highlight goes to the page, not the sidebar", async (t) => {
+  const logo = sidebar("Logo", 16);
+  const home = sidebar("Home", 80);
+  const card = new FakeElement("first card", { left: 120, top: 300 });
+  const below = new FakeElement("card below", { left: 120, top: 450 });
+  installDom(t, [logo, home, card, below]);
+  const nav = await import("../src/utils/gamepadSpatialNav.js?page-first");
+  nav.moveGamepadFocus("down");
+  assert.equal(nav.getGamepadFocus(), card, "the first press only shows where you are");
+  nav.moveGamepadFocus("down");
+  assert.equal(nav.getGamepadFocus(), below);
+});
+
+test("the first highlight can still go to the sidebar when the page has nothing to focus", async (t) => {
+  const home = sidebar("Home", 80);
+  installDom(t, [home]);
+  const nav = await import("../src/utils/gamepadSpatialNav.js?sidebar-only");
+  nav.ensureInitialFocus();
+  assert.equal(nav.getGamepadFocus(), home);
+});
