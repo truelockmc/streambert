@@ -40,7 +40,7 @@ import { useGamepadNav } from "./utils/useGamepadNav";
 import { useTvRemoteMode } from "./utils/tvRemoteMode";
 import { useKeyboardNav } from "./utils/useKeyboardNav";
 import { installAndroidBack, isAndroidApp } from "./web/androidApp";
-import { getContinueWatching } from "./utils/continueWatching";
+import { continueKey, getContinueWatching } from "./utils/continueWatching";
 import { enableDragScroll } from "./utils/dragScroll";
 
 // Lazy-loaded pages: each chunk is only downloaded when the user first visits
@@ -87,11 +87,13 @@ export default function App() {
   const [progress, setProgress] = useState(() => storage.get("progress") || {});
   const [history, setHistory] = useState(() => storage.get("history") || []);
   const [watched, setWatched] = useState(() => storage.get("watched") || {});
+  // Titles removed from Continue Watching: continueKey -> when
+  const [continueDismissed, setContinueDismissed] = useState(() => storage.get("continueDismissed") || {});
   useEffect(() => {
     if (!isWebBuild()) return;
     const updates = {
       saved: [setSaved, {}], completed: [setCompleted, {}], savedOrder: [setSavedOrder, null], progress: [setProgress, {}],
-      history: [setHistory, []], watched: [setWatched, {}],
+      history: [setHistory, []], watched: [setWatched, {}], continueDismissed: [setContinueDismissed, {}],
     };
     const refresh = ({ detail }) => {
       for (const key of detail.keys) {
@@ -846,10 +848,11 @@ export default function App() {
 
   // ── Helpers ───────────────────────────────────────────────────────────────
   const toastTimerRef = useRef(null);
-  const showToast = useCallback((msg) => {
+  // `action` (optional): { label, onClick } shown as a button in the toast
+  const showToast = useCallback((msg, action = null) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    setToast(msg);
-    toastTimerRef.current = setTimeout(() => setToast(null), 2500);
+    setToast(action ? { msg, action } : msg);
+    toastTimerRef.current = setTimeout(() => setToast(null), action ? 6000 : 2500);
   }, []);
 
   const getMediaType = useCallback(
@@ -1017,9 +1020,24 @@ export default function App() {
   }, []);
 
   const inProgress = useMemo(
-    () => getContinueWatching(history, progress, watched),
-    [history, progress, watched],
+    () => getContinueWatching(history, progress, watched, continueDismissed),
+    [history, progress, watched, continueDismissed],
   );
+
+  // Remove a title from Continue Watching (history and progress are kept; it
+  // comes back once it is played again). Merged per title, like the Watchlist.
+  const setContinueRemoved = useCallback((key, when) => {
+    storage.mergeEntries({ continueDismissed: { [key]: when } });
+    setContinueDismissed(storage.get("continueDismissed") || {});
+  }, []);
+  const removeFromContinue = useCallback((item) => {
+    const key = continueKey(item);
+    setContinueRemoved(key, Date.now());
+    showToast(i18n.t("app.toast.removedFromContinue"), {
+      label: i18n.t("app.toast.undo"),
+      onClick: () => setContinueRemoved(key, null),
+    });
+  }, [setContinueRemoved, showToast]);
 
   // Memoized, avoids re-mapping on every download-progress event
   const savedList = useMemo(() => {
@@ -1120,6 +1138,7 @@ export default function App() {
                 onSelect={handleSelectResult}
                 progress={progress}
                 inProgress={inProgress}
+                onRemoveContinue={removeFromContinue}
                 offline={offline}
                 onRetry={retryHome}
                 watched={watched}
@@ -1185,6 +1204,7 @@ export default function App() {
               <LibraryPage
                 history={history}
                 inProgress={inProgress}
+                onRemoveContinue={removeFromContinue}
                 saved={savedList}
                 completed={completed}
                 onLibraryAction={updateWatchlist}
@@ -1303,7 +1323,24 @@ export default function App() {
             onClose={() => setShowUpdateModal(false)}
           />
         )}
-        {toast && <div className="toast">{toast}</div>}
+        {toast && (
+          <div className="toast" role="status">
+            {typeof toast === "string" ? toast : (
+              <>
+                <span>{toast.msg}</span>
+                <button
+                  className="toast-action"
+                  onClick={() => {
+                    toast.action.onClick();
+                    setToast(null);
+                  }}
+                >
+                  {toast.action.label}
+                </button>
+              </>
+            )}
+          </div>
+        )}
 
         {/* ── Episode check status pill / result card ── */}
         {episodeCheckStatus && (

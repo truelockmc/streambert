@@ -3,7 +3,13 @@ export const FINISHED_PERCENT = 90;
 // Below this percentage an entry was only opened, not really started.
 const STARTED_PERCENT = 2;
 
-export function getContinueWatching(history, progress, watched) {
+// The key a title is removed from Continue Watching under: the whole movie
+// or show, not one episode.
+export const continueKey = (item) => `${item.media_type === "tv" ? "tv" : "movie"}_${item.id}`;
+
+// `dismissed` maps continueKey -> when the user removed it from Continue
+// Watching. A removed title comes back once it is played again after that.
+export function getContinueWatching(history, progress, watched, dismissed = {}) {
   const shows = new Set();
   const items = [];
   for (const item of history) {
@@ -12,6 +18,12 @@ export function getContinueWatching(history, progress, watched) {
     if (isShow) {
       if (item.season == null || item.episode == null || shows.has(item.id)) continue;
       key = `tv_${item.id}_s${item.season}e${item.episode}`;
+    }
+    const removedAt = dismissed[continueKey(item)];
+    if (removedAt && (item.watchedAt || 0) <= removedAt) {
+      // Older episodes of a removed show don't take its place either
+      if (isShow) shows.add(item.id);
+      continue;
     }
     const percent = progress[key];
     const finished = watched[key] || percent >= FINISHED_PERCENT;

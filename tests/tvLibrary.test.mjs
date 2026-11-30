@@ -402,3 +402,21 @@ test("nextEpisodeToWatch: resumes, moves on, starts, or reports caught up", asyn
   assert.equal(isEarlierEpisode({ season: 1, episode: 9 }, { season: 2, episode: 1 }), true);
   assert.equal(isEarlierEpisode({ season: 2, episode: 1 }, { season: 2, episode: 1 }), false);
 });
+
+test("getContinueWatching: removed titles stay hidden until played again", async () => {
+  const { getContinueWatching } = await import("../src/utils/continueWatching.js");
+  const history = [
+    { id: 1, media_type: "tv", season: 2, episode: 3, watchedAt: 100 },
+    { id: 1, media_type: "tv", season: 2, episode: 2, watchedAt: 90 },
+    { id: 7, media_type: "movie", watchedAt: 80 },
+  ];
+  const progress = { tv_1_s2e3: 40, tv_1_s2e2: 50, movie_7: 30 };
+  const ids = (dismissed) => getContinueWatching(history, progress, {}, dismissed).map((i) => i._pk);
+  assert.deepEqual(ids({}), ["tv_1_s2e3", "movie_7"]);
+  // Removing the show hides it, and its older half-watched episode doesn't replace it
+  assert.deepEqual(ids({ tv_1: 150 }), ["movie_7"]);
+  assert.deepEqual(ids({ movie_7: 150 }), ["tv_1_s2e3"]);
+  // Played again after being removed: back in the list
+  const replayed = [{ id: 1, media_type: "tv", season: 2, episode: 4, watchedAt: 200 }, ...history];
+  assert.deepEqual(getContinueWatching(replayed, { ...progress, tv_1_s2e4: 10 }, {}, { tv_1: 150 }).map((i) => i._pk), ["tv_1_s2e4", "movie_7"]);
+});

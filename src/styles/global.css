@@ -1788,6 +1788,71 @@ body.no-anim *::after {
     animation: slideUp 0.3s ease;
 }
 
+/* Toast with an action (e.g. Undo) */
+.toast:has(.toast-action) {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+.toast-action {
+    background: none;
+    border: 0;
+    padding: 4px 6px;
+    margin: -4px -6px -4px 0;
+    border-radius: 4px;
+    color: var(--red);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+.toast-action:hover {
+    background: var(--surface3, var(--border));
+}
+
+/* Remove button on Continue Watching cards. Mouse: shown on hover/focus.
+   Touch screens and TV remote mode have no hover, so it is always shown. */
+.card-remove {
+    position: absolute;
+    right: 8px;
+    bottom: 12px; /* above the progress bar */
+    z-index: 5;
+    width: 30px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--bg) 75%, transparent);
+    color: var(--text);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.15s, background 0.15s;
+}
+.card-remove svg {
+    width: 15px;
+    height: 15px;
+}
+.card:hover .card-remove,
+.card:focus-within .card-remove,
+.card.gamepad-focused .card-remove,
+.card-remove.gamepad-focused,
+.card-remove:focus-visible {
+    opacity: 1;
+}
+.card-remove:hover {
+    background: var(--red);
+    border-color: var(--red);
+}
+@media (hover: none) {
+    .card-remove {
+        opacity: 1;
+    }
+}
+body.tv-remote .card-remove {
+    opacity: 1;
+}
+
 @keyframes slideUp {
     from {
         opacity: 0;

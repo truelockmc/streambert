@@ -42,6 +42,7 @@ export default function HomePage({
   onSelect,
   progress,
   inProgress,
+  onRemoveContinue,
   offline,
   onRetry,
   watched,
@@ -383,6 +384,7 @@ export default function HomePage({
                       key={`${item.media_type}_${item.id}`}
                       item={item}
                       onClick={() => onSelect({ ...item, autoPlay: true })}
+                      onRemove={onRemoveContinue ? () => onRemoveContinue(item) : undefined}
                       progress={progress[pk] || 0}
                       watched={watched}
                       onMarkWatched={onMarkWatched}
