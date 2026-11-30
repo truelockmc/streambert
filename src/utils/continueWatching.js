@@ -23,3 +23,52 @@ export function getContinueWatching(history, progress, watched) {
   }
   return items;
 }
+
+// Where the user is in a show: the episode they should watch next, judged
+// from the furthest regular episode they started (specials are ignored).
+// - that episode unfinished  -> resume it            (reason "resume")
+// - that episode finished    -> the one after it     (reason "next")
+// - nothing started yet      -> the first episode    (reason "start")
+// Returns null when they have finished the last episode in `seasons`.
+// `seasons` is [{ season_number, episode_count }] in the same numbering as
+// the progress keys (tv_<id>_s<season>e<episode>).
+export function nextEpisodeToWatch(showId, seasons, progress = {}, watched = {}) {
+  const regular = (seasons || [])
+    .filter((s) => s.season_number > 0)
+    .sort((a, b) => a.season_number - b.season_number);
+  if (regular.length === 0) return null;
+
+  const pattern = new RegExp(`^tv_${showId}_s(\\d+)e(\\d+)$`);
+  let furthest = null;
+  for (const key of new Set([...Object.keys(progress), ...Object.keys(watched)])) {
+    const match = pattern.exec(key);
+    if (!match) continue;
+    const season = Number(match[1]);
+    const episode = Number(match[2]);
+    if (season === 0 || !(watched[key] || progress[key] > STARTED_PERCENT)) continue;
+    if (!furthest || isEarlierEpisode(furthest, { season, episode })) {
+      furthest = { season, episode, key };
+    }
+  }
+
+  if (!furthest) {
+    return { season: regular[0].season_number, episode: 1, reason: "start" };
+  }
+  const { season, episode, key } = furthest;
+  if (!(watched[key] || progress[key] >= FINISHED_PERCENT)) {
+    return { season, episode, reason: "resume" };
+  }
+  const current = regular.find((s) => s.season_number === season);
+  // A season still airing may have no episode count yet (AniList): assume
+  // there is a next episode rather than skipping to the next season.
+  if (current && (!current.episode_count || episode < current.episode_count)) {
+    return { season, episode: episode + 1, reason: "next" };
+  }
+  const following = regular.find((s) => s.season_number > season);
+  return following ? { season: following.season_number, episode: 1, reason: "next" } : null;
+}
+
+// True when episode `a` comes before episode `b` ({ season, episode }).
+export function isEarlierEpisode(a, b) {
+  return a.season < b.season || (a.season === b.season && a.episode < b.episode);
+}

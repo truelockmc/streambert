@@ -361,3 +361,42 @@ test("TV remote mode defaults on and a TV override stays on the device", async (
   await phone.setTvRemoteModeEnabled(true);
   assert.equal(profile.get("tvRemoteMode"), true);
 });
+
+test("nextEpisodeToWatch: resumes, moves on, starts, or reports caught up", async () => {
+  const { nextEpisodeToWatch, isEarlierEpisode } = await import("../src/utils/continueWatching.js");
+  const seasons = [
+    { season_number: 0, episode_count: 3 }, // specials don't count
+    { season_number: 1, episode_count: 10 },
+    { season_number: 2, episode_count: 8 },
+  ];
+  // Never watched: start at S1E1
+  assert.deepEqual(nextEpisodeToWatch(7, seasons, {}, {}), { season: 1, episode: 1, reason: "start" });
+  // Furthest started episode is half watched: resume it (an older finished one doesn't matter)
+  assert.deepEqual(
+    nextEpisodeToWatch(7, seasons, { tv_7_s1e4: 50, tv_7_s1e2: 100 }, { tv_7_s1e2: true }),
+    { season: 1, episode: 4, reason: "resume" },
+  );
+  // Finished: the next episode, rolling over into the next season
+  assert.deepEqual(nextEpisodeToWatch(7, seasons, { tv_7_s1e5: 95 }, {}), { season: 1, episode: 6, reason: "next" });
+  assert.deepEqual(nextEpisodeToWatch(7, seasons, {}, { tv_7_s1e10: true }), { season: 2, episode: 1, reason: "next" });
+  // Finished the last episode: caught up
+  assert.equal(nextEpisodeToWatch(7, seasons, {}, { tv_7_s2e8: true }), null);
+  // Only opened (below the started threshold), specials and other shows are ignored
+  assert.deepEqual(
+    nextEpisodeToWatch(7, seasons, { tv_7_s1e9: 1, tv_8_s2e5: 100 }, { tv_7_s0e2: true }),
+    { season: 1, episode: 1, reason: "start" },
+  );
+  // Season 10 sorts after season 9, not after season 1
+  assert.deepEqual(
+    nextEpisodeToWatch(7, [{ season_number: 9, episode_count: 2 }, { season_number: 10, episode_count: 2 }], {}, { tv_7_s9e2: true, tv_7_s10e1: true }),
+    { season: 10, episode: 2, reason: "next" },
+  );
+  // Airing season with no episode count yet: still the next episode
+  assert.deepEqual(
+    nextEpisodeToWatch(7, [{ season_number: 1, episode_count: null }], {}, { tv_7_s1e5: true }),
+    { season: 1, episode: 6, reason: "next" },
+  );
+  assert.equal(nextEpisodeToWatch(7, [], {}, {}), null);
+  assert.equal(isEarlierEpisode({ season: 1, episode: 9 }, { season: 2, episode: 1 }), true);
+  assert.equal(isEarlierEpisode({ season: 2, episode: 1 }, { season: 2, episode: 1 }), false);
+});

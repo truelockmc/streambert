@@ -1131,6 +1131,16 @@
       "closingReloads": "Closing the pop-out will reload the player here.",
       "closeReturn": "Close pop-out & return"
     },
+    "catchUp": {
+      "title": "Catch up first?",
+      "body": "You have unwatched episodes before {{latest}}. Pick up where you left off, or skip ahead to the newest one.",
+      "titleStart": "Start from the beginning?",
+      "bodyStart": "You haven't started this show yet. Start with the first episode, or jump straight to {{latest}}.",
+      "resume": "Resume {{episode}}",
+      "next": "Continue with {{episode}}",
+      "start": "Start with {{episode}}",
+      "playLatest": "Play newest: {{episode}}"
+    },
     "autoplay": {
       "upNext": "Up Next",
       "seasonEpisode": "Season {{season}} · Episode {{episode}}",

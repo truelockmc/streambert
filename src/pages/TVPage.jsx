@@ -80,6 +80,8 @@ import {
   getRatingCountry,
 } from "../utils/ageRating";
 import CastModal from "../components/CastModal";
+import CatchUpPrompt from "../components/CatchUpPrompt";
+import { isEarlierEpisode, nextEpisodeToWatch } from "../utils/continueWatching";
 import { CastStrip, DetailsPanel, MoreLikeThis } from "../components/DetailSections";
 import { useCredits } from "../utils/useCredits";
 import {
@@ -1708,6 +1710,9 @@ export default function TVPage({
     [d, selectedSeason, onHistory, consumeAutoPlay],
   );
 
+  // Catch-up prompt for New Episodes: { resume, latest } while it is shown
+  const [catchUp, setCatchUp] = useState(null);
+
   // Opened from Continue Watching: once the episode list is final, the episode
   // above is selected and the age rating is known, start it right away.
   const anilistPending = anilistSettled !== `${item.id}_${isAnime}`;
@@ -1719,10 +1724,68 @@ export default function TVPage({
     if (autoSelectKeyRef.current !== `${item.id}_s${selectedSeason}e${item.episode}`) return;
     if (ageLimitSetting != null && !rating.loaded) return;
     if (restricted) return consumeAutoPlay();
+    // From New Episodes: if earlier episodes are still unwatched, ask whether
+    // to pick up where the user left off or play the newest one anyway.
+    if (item.checkCaughtUp) {
+      const resume = nextEpisodeToWatch(item.id, seasons, progress, watched);
+      const latest = { season: selectedSeason, episode: selectedEp.episode_number };
+      if (resume && isEarlierEpisode(resume, latest)) {
+        consumeAutoPlay();
+        const resumeEp = resume.season === selectedSeason
+          ? currentSeasonEpisodes.find((e) => e.episode_number === resume.episode)
+          : null;
+        setCatchUp({
+          resume: { ...resume, name: resumeEp?.name },
+          latest: { ...latest, name: selectedEp.name, ep: selectedEp },
+        });
+        return;
+      }
+    }
     playEpisode(selectedEp);
-  }, [item.autoPlay, item.id, item.season, item.episode, selectedSeason, selectedEp,
+  }, [item.autoPlay, item.id, item.season, item.episode, item.checkCaughtUp, selectedSeason, selectedEp,
     loading, loadingSeason, anilistLoading, anilistPending, episodeGroupPending,
-    ageLimitSetting, rating.loaded, restricted, playEpisode, consumeAutoPlay]);
+    ageLimitSetting, rating.loaded, restricted, playEpisode, consumeAutoPlay,
+    seasons, progress, watched, currentSeasonEpisodes]);
+
+  // Episode to play once its season's list has loaded (resume in another season)
+  const pendingPlayRef = useRef(null);
+  const closeCatchUp = useCallback(() => setCatchUp(null), []);
+  const playLatestFromCatchUp = useCallback(() => {
+    const ep = catchUp?.latest.ep;
+    setCatchUp(null);
+    if (ep) playEpisode(ep);
+  }, [catchUp, playEpisode]);
+  const resumeFromCatchUp = useCallback(() => {
+    const target = catchUp?.resume;
+    setCatchUp(null);
+    if (!target) return;
+    if (target.season === selectedSeason) {
+      const ep = currentSeasonEpisodes.find((e) => e.episode_number === target.episode);
+      if (ep) playEpisode(ep);
+      return;
+    }
+    // The list on screen belongs to the old season until the new one loads,
+    // so remember which list we saw and wait for a different one.
+    pendingPlayRef.current = { ...target, staleList: currentSeasonEpisodes };
+    setSelectedSeason(target.season);
+  }, [catchUp, selectedSeason, currentSeasonEpisodes, playEpisode]);
+  useEffect(() => {
+    const target = pendingPlayRef.current;
+    if (!target) return;
+    if (selectedSeason !== target.season) {
+      // The user picked another season meanwhile: drop the request
+      if (target.requested) pendingPlayRef.current = null;
+      return;
+    }
+    target.requested = true;
+    if (loadingSeason || anilistLoading || episodeGroupPending) return;
+    if (currentSeasonEpisodes === target.staleList || currentSeasonEpisodes.length === 0) return;
+    pendingPlayRef.current = null;
+    const ep = currentSeasonEpisodes.find((e) => e.episode_number === target.episode)
+      || currentSeasonEpisodes[0];
+    if (!restricted) playEpisode(ep);
+  }, [selectedSeason, loadingSeason, anilistLoading, episodeGroupPending,
+    currentSeasonEpisodes, restricted, playEpisode]);
 
   const nextEp = useMemo(() => {
     if (!selectedEp || !currentSeasonEpisodes) return null;
@@ -2780,6 +2843,16 @@ export default function TVPage({
           trailerKey={trailerKey}
           title={title}
           onClose={() => setShowTrailer(false)}
+        />
+      )}
+
+      {catchUp && (
+        <CatchUpPrompt
+          resume={catchUp.resume}
+          latest={catchUp.latest}
+          onResume={resumeFromCatchUp}
+          onLatest={playLatestFromCatchUp}
+          onClose={closeCatchUp}
         />
       )}
 

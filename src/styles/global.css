@@ -2465,6 +2465,19 @@ body.tv-remote .gamepad-focused {
     animation: slideUp 0.2s ease;
 }
 
+/* Catch-up prompt (New Episodes) reuses the confirm dialog; fit phones */
+.catch-up-modal {
+    box-sizing: border-box;
+    max-width: calc(100vw - 32px);
+}
+.catch-up-modal .close-confirm-actions .btn {
+    justify-content: center;
+    text-align: center;
+}
+.catch-up-modal .close-confirm-body {
+    max-width: 340px;
+}
+
 .close-confirm-icon-wrap {
     margin-bottom: 4px;
 }

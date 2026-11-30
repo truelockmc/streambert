@@ -391,9 +391,10 @@ export default function HomePage({
           if (items.length === 0) return null;
           // Always a row of cards like Continue Watching, so every new
           // episode is visible at once (a carousel shows one at a time).
-          // Like Continue Watching, a card opens the show and plays that episode.
+          // Like Continue Watching, a card opens the show and plays that episode,
+          // first offering to catch up if earlier episodes are unwatched.
           return renderList(id, t("home.rows.newEpisodes"), null, items,
-            (item) => onSelect({ ...item, autoPlay: true }));
+            (item) => onSelect({ ...item, autoPlay: true, checkCaughtUp: true }));
         }
 
         if (id === "recommended") {
