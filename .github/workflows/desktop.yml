@@ -30,7 +30,11 @@ jobs:
           - os: windows-latest
             script: dist:win
             files: dist/*.exe
-          - os: macos-latest
+          # Intel runner: the Apple Silicon (macos-latest) pool is often out of
+          # capacity, and an Intel Mac builds the same universal .dmg (Intel +
+          # Apple Silicon). GitHub plans to retire Intel macOS runners; move
+          # back to an Apple Silicon label then.
+          - os: macos-26-intel
             script: dist:mac
             files: dist/*.dmg
           - os: ubuntu-latest
