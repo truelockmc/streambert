@@ -40,8 +40,9 @@ export const BACKUP_KEYS = [
   // Misc settings
   "invidiousBase",
   "autoCheckUpdates",
-  // Search history
+  // Search history and filters
   "searchHistory",
+  "searchFilters",
   // Appearance & behaviour
   "accentColor",
   "fontSize",

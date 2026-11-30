@@ -832,7 +832,54 @@
     "recent": "",
     "clearAll": "",
     "remove": "",
-    "hint": ""
+    "hint": "",
+    "filters": {
+      "toggle": "",
+      "type": "",
+      "category": "",
+      "genre": "",
+      "language": "",
+      "year": "",
+      "yearFrom": "",
+      "yearTo": "",
+      "yearFromLabel": "",
+      "yearToLabel": "",
+      "rating": "",
+      "sort": "",
+      "reset": "",
+      "anyGenre": "",
+      "anyLanguage": "",
+      "anyRating": "",
+      "selectedGenre": "",
+      "noMatches": "",
+      "noResults": "",
+      "types": {
+        "all": "",
+        "movie": "",
+        "tv": ""
+      },
+      "categories": {
+        "all": "",
+        "live": "",
+        "anime": "",
+        "cartoon": "",
+        "donghua": "",
+        "documentary": "",
+        "kids": "",
+        "reality": "",
+        "kdrama": "",
+        "indian": ""
+      },
+      "sorts": {
+        "relevance": "",
+        "popularity": "",
+        "rating": "",
+        "votes": "",
+        "newest": "",
+        "oldest": "",
+        "title": ""
+      }
+    }
   },
   "shortcuts": {
     "title": "",

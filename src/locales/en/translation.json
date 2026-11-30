@@ -1034,7 +1034,54 @@
     "recent": "Recent searches",
     "clearAll": "Clear all",
     "remove": "Remove",
-    "hint": "Search for movies and series  ·  <kbd>ESC</kbd> to close"
+    "hint": "Search for movies and series  ·  <kbd>ESC</kbd> to close",
+    "filters": {
+      "toggle": "Filters",
+      "type": "Type",
+      "category": "Category",
+      "genre": "Genre",
+      "language": "Original language",
+      "year": "Released",
+      "yearFrom": "From",
+      "yearTo": "To",
+      "yearFromLabel": "Released from year",
+      "yearToLabel": "Released up to year",
+      "rating": "Minimum rating",
+      "sort": "Sort by",
+      "reset": "Reset filters",
+      "anyGenre": "Any genre",
+      "anyLanguage": "Any language",
+      "anyRating": "Any rating",
+      "selectedGenre": "Selected genre",
+      "noMatches": "No titles match these filters",
+      "noResults": "No results for \"{{query}}\" with these filters",
+      "types": {
+        "all": "Movies & Series",
+        "movie": "Movies",
+        "tv": "Series"
+      },
+      "categories": {
+        "all": "All categories",
+        "live": "Live action",
+        "anime": "Anime",
+        "cartoon": "Cartoon",
+        "donghua": "Donghua (Chinese animation)",
+        "documentary": "Documentary",
+        "kids": "Kids & Family",
+        "reality": "Reality & Talk shows",
+        "kdrama": "K-Drama",
+        "indian": "Indian cinema"
+      },
+      "sorts": {
+        "relevance": "Best match",
+        "popularity": "Most popular",
+        "rating": "Best rated",
+        "votes": "Most votes",
+        "newest": "Newest",
+        "oldest": "Oldest",
+        "title": "Title A–Z"
+      }
+    }
   },
   "shortcuts": {
     "title": "KEYBOARD SHORTCUTS",

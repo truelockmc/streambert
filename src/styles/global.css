@@ -570,6 +570,12 @@ body.no-anim *::after {
     border-radius: 12px;
     overflow: hidden;
     box-shadow: 0 24px 60px color-mix(in srgb, var(--bg) 70%, transparent);
+    /* Never taller than the screen below the overlay's top padding: the
+       results list shrinks (and scrolls) to make room for the filters */
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 96px);
+    max-height: calc(100dvh - 96px);
 }
 
 .search-input-wrap {
@@ -589,6 +595,8 @@ body.no-anim *::after {
 
 .search-input {
     flex: 1;
+    /* shrink on narrow screens instead of pushing the buttons out */
+    min-width: 0;
     background: transparent;
     border: none;
     outline: none;
@@ -601,10 +609,181 @@ body.no-anim *::after {
     color: var(--text3);
 }
 
+/* Advanced search: filter toggle + panel */
+.search-filter-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    font-size: 13px;
+    color: var(--text2);
+    flex-shrink: 0;
+}
+.search-filter-toggle svg {
+    width: 16px;
+    height: 16px;
+    color: inherit;
+}
+.search-filter-toggle--on {
+    color: var(--text);
+    background: var(--surface2);
+}
+.search-filter-count {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--red);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+}
+.search-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 10px 12px;
+    align-items: end;
+    padding: 14px 20px 16px;
+    border-bottom: 1px solid var(--border);
+    background: color-mix(in srgb, var(--surface2) 45%, transparent);
+}
+.search-filter {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+.search-filter-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    color: var(--text3);
+}
+.search-filter-input {
+    width: 100%;
+    min-width: 0;
+    padding: 7px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface2);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+}
+.search-filter-input:focus {
+    outline: none;
+    border-color: var(--text3);
+}
+.search-filter-years {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.search-filter-year {
+    text-align: center;
+}
+.search-filter-dash {
+    color: var(--text3);
+}
+/* In-app dropdown (FilterDropdown) */
+.filter-dropdown {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    text-align: left;
+    cursor: pointer;
+}
+.filter-dropdown-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.filter-dropdown-chevron {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    color: var(--text3);
+}
+.filter-dropdown[aria-expanded="true"] {
+    border-color: var(--text3);
+}
+.filter-dropdown-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 300; /* above the search overlay (200) */
+}
+.filter-dropdown-list {
+    position: fixed;
+    overflow-y: auto;
+    padding: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 16px 40px color-mix(in srgb, var(--bg) 70%, transparent);
+    display: flex;
+    flex-direction: column;
+}
+.filter-dropdown-option {
+    flex-shrink: 0;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+.filter-dropdown-option:hover,
+.filter-dropdown-option:focus-visible,
+.filter-dropdown-option.gamepad-focused {
+    background: var(--surface2);
+}
+/* Mouse/keyboard: the background is enough; remote/gamepad keep their ring */
+.filter-dropdown-option:focus-visible:not(.gamepad-focused) {
+    outline: none;
+}
+.filter-dropdown-option--selected {
+    color: var(--red);
+    font-weight: 600;
+}
+.filter-dropdown-option:disabled {
+    color: var(--text3);
+    opacity: 0.5;
+    cursor: default;
+}
+.search-filter-reset {
+    justify-self: start;
+    padding: 7px 12px;
+    font-size: 13px;
+    color: var(--red);
+}
+/* Phones: two filters per row, and the toggle shows only its icon */
+@media (max-width: 520px) {
+    .search-filters {
+        grid-template-columns: 1fr 1fr;
+        padding: 12px 14px 14px;
+    }
+    .search-filter-toggle-label {
+        display: none;
+    }
+}
+
 .search-results {
     max-height: 480px;
+    flex: 0 1 auto;
+    min-height: 0;
     overflow-y: auto;
     padding: 8px;
+}
+.search-input-wrap,
+.search-filters {
+    flex-shrink: 0;
 }
 
 .search-result {
