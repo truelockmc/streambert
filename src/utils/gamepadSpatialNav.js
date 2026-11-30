@@ -127,16 +127,28 @@ export function clearGamepadFocus() {
   currentEl = null;
 }
 
+// Fields you type into. click() doesn't put the cursor in them, so OK focuses
+// them instead; every other input (checkbox, colour swatch, file...) is clicked.
+const TEXT_INPUT_TYPES = new Set(["", "text", "search", "number", "email", "password", "url", "tel"]);
+
+export function isTextField(el) {
+  if (el?.tagName === "TEXTAREA") return true;
+  return el?.tagName === "INPUT" && TEXT_INPUT_TYPES.has((el.getAttribute("type") || "").toLowerCase());
+}
+
 export function confirmGamepadFocus() {
   const el = getGamepadFocus();
   if (!el) return false;
-  // click() doesn't open a dropdown or put the cursor in a text field: focus
-  // it instead, and open a dropdown's list (the list itself takes the arrows
-  // and OK while open).
-  const tag = el.tagName;
-  if (tag === "SELECT" || (tag === "INPUT" && !["button", "checkbox", "radio", "submit", "range"].includes(el.type)) || tag === "TEXTAREA") {
+  if (isTextField(el)) {
     el.focus();
-    if (tag === "SELECT") {
+    return true;
+  }
+  // A native <select> can't be opened from here (that needs a real tap or
+  // key press; gamepad presses don't count), so try only when the browser
+  // allows it. App dropdowns use FilterDropdown, a button, instead.
+  if (el.tagName === "SELECT") {
+    el.focus();
+    if (navigator.userActivation?.isActive !== false) {
       try {
         el.showPicker?.();
       } catch {}

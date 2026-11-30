@@ -1052,6 +1052,7 @@
       "anyGenre": "Any genre",
       "anyLanguage": "Any language",
       "anyRating": "Any rating",
+      "selectedGenre": "Selected genre",
       "noMatches": "No titles match these filters",
       "noResults": "No results for \"{{query}}\" with these filters",
       "types": {
@@ -1072,6 +1073,7 @@
         "indian": "Indian cinema"
       },
       "sorts": {
+        "relevance": "Best match",
         "popularity": "Most popular",
         "rating": "Best rated",
         "votes": "Most votes",

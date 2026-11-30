@@ -97,3 +97,13 @@ test("the first highlight can still go to the sidebar when the page has nothing 
   nav.ensureInitialFocus();
   assert.equal(nav.getGamepadFocus(), home);
 });
+
+test("isTextField: OK focuses fields you type into and clicks every other input", async () => {
+  const { isTextField } = await import("../src/utils/gamepadSpatialNav.js");
+  const input = (type) => ({ tagName: "INPUT", getAttribute: () => type });
+  for (const type of [null, "text", "search", "number", "TEXT"]) assert.equal(isTextField(input(type)), true, String(type));
+  for (const type of ["color", "checkbox", "range", "file", "date", "button"]) assert.equal(isTextField(input(type)), false, type);
+  assert.equal(isTextField({ tagName: "TEXTAREA" }), true);
+  assert.equal(isTextField({ tagName: "SELECT" }), false);
+  assert.equal(isTextField(null), false);
+});

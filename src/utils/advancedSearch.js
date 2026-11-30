@@ -52,11 +52,12 @@ export const DEFAULT_FILTERS = {
   yearFrom: "",
   yearTo: "",
   minRating: "",
-  sort: "popularity",
+  // "relevance": TMDB's own order for a text search, most popular when browsing
+  sort: "relevance",
 };
 
 export const TYPES = ["all", "movie", "tv"];
-export const SORTS = ["popularity", "rating", "votes", "newest", "oldest", "title"];
+export const SORTS = ["relevance", "popularity", "rating", "votes", "newest", "oldest", "title"];
 export const MIN_RATINGS = ["5", "6", "7", "7.5", "8", "8.5"];
 
 const isDonghua = (r) =>
@@ -106,14 +107,14 @@ export function languageName(code, uiLang = "en") {
   }
 }
 
-export const filtersActive = (f) =>
-  Object.keys(DEFAULT_FILTERS).some((k) => f[k] !== DEFAULT_FILTERS[k]);
-
-/** How many filters differ from the defaults (sort included). */
-export const activeFilterCount = (f) =>
-  Object.keys(DEFAULT_FILTERS).filter((k) => f[k] !== DEFAULT_FILTERS[k]).length;
-
 const validYear = (y) => (/^\d{4}$/.test(String(y)) ? Number(y) : null);
+
+/** How many filters are in effect (sort included). A year counts once it has 4 digits. */
+export const activeFilterCount = (f) =>
+  Object.keys(DEFAULT_FILTERS).filter((k) =>
+    k === "yearFrom" || k === "yearTo" ? !!validYear(f[k]) : f[k] !== DEFAULT_FILTERS[k]).length;
+
+export const filtersActive = (f) => activeFilterCount(f) > 0;
 
 /** Stored filters merged with the defaults; anything unknown is dropped. */
 export function normalizeFilters(stored) {
@@ -211,6 +212,7 @@ export function matchesFilters(r, f) {
 }
 
 const SORTERS = {
+  relevance: null, // keep TMDB's order
   popularity: (a, b) => (b.popularity || 0) - (a.popularity || 0),
   rating: (a, b) => (b.vote_average || 0) - (a.vote_average || 0),
   votes: (a, b) => (b.vote_count || 0) - (a.vote_count || 0),
@@ -221,8 +223,34 @@ const SORTERS = {
 export const sortResults = (list, sort) =>
   SORTERS[sort] ? [...list].sort(SORTERS[sort]) : list;
 
-/** The /discover request for one page of `type` under the filters. */
-export function discoverPath(type, f, page, today = localDate()) {
+// Every way of picking one id from each genre group, e.g. [[35], [10762, 10751]]
+// -> [[35, 10762], [35, 10751]]. TMDB's with_genres can say "all of" (",")
+// or "any of" ("|") but not both, so each combination is its own request.
+export function genreCombinations(groups) {
+  return groups.reduce(
+    (combos, group) => combos.flatMap((c) => group.map((id) => [...new Set([...c, id])])),
+    [[]],
+  );
+}
+
+// More combinations than this (only possible with unusual filter mixes)
+// fall back to sending the single-id groups and checking the rest here.
+const MAX_COMBINATIONS = 4;
+
+/** The /discover requests for `type` under the filters (3 pages in all). */
+export function discoverPaths(type, f, today = localDate()) {
+  const groups = genreGroups(type, f);
+  const combos = genreCombinations(groups);
+  const genreSets = combos.length <= MAX_COMBINATIONS
+    ? combos
+    : [[...new Set(groups.filter((g) => g.length === 1).flat())]];
+  // One combination: 3 pages; several: 2 pages each, merged
+  const pages = genreSets.length === 1 ? PAGES : PAGES.slice(0, 2);
+  return genreSets.flatMap((genres) => pages.map((n) => discoverPath(type, f, n, today, genres)));
+}
+
+/** One /discover page of `type`; `genres` are all required (default: worked out from the filters). */
+export function discoverPath(type, f, page, today = localDate(), genres = null) {
   const p = new URLSearchParams({ include_adult: "false", page: String(page) });
   const dateField = type === "movie" ? "primary_release_date" : "first_air_date";
   let minVotes = 0;
@@ -248,13 +276,17 @@ export function discoverPath(type, f, page, today = localDate()) {
   }
 
   // TMDB genres: "," means all of, "|" means any of, and the two can't be
-  // mixed. Single-id groups go to TMDB; an any-of group only if it's alone.
-  // matchesFilters checks the rest.
-  const groups = genreGroups(type, f);
-  const singles = [...new Set(groups.filter((g) => g.length === 1).flat())];
-  const anyOf = groups.filter((g) => g.length > 1);
-  if (singles.length) p.set("with_genres", singles.join(","));
-  else if (anyOf.length) p.set("with_genres", anyOf[0].join("|"));
+  // mixed. Without a given combination: an any-of group alone goes as "|",
+  // otherwise the single-id groups go as ",". matchesFilters checks the rest.
+  if (genres) {
+    if (genres.length) p.set("with_genres", genres.join(","));
+  } else {
+    const groups = genreGroups(type, f);
+    const singles = [...new Set(groups.filter((g) => g.length === 1).flat())];
+    const anyOf = groups.filter((g) => g.length > 1);
+    if (singles.length) p.set("with_genres", singles.join(","));
+    else if (anyOf.length) p.set("with_genres", anyOf[0].join("|"));
+  }
   if (CATEGORIES[f.category]?.animated === false) p.set("without_genres", String(ANIMATION));
 
   const langs = languagesFor(f) || [];
@@ -313,16 +345,23 @@ function dedupe(list) {
 }
 
 /** Search with filters: text search filtered here, or /discover without text. */
-export async function advancedSearch(query, f, apiKey, signal) {
+export async function advancedSearch(query, f, apiKey, signal, today = localDate()) {
   let list;
   if (query.trim()) {
     list = (await fetchResults(searchPaths(query, f), apiKey, signal)).filter((r) => matchesFilters(r, f));
-    // TMDB's own order is by relevance; keep it unless another sort was chosen
-    if (f.sort !== "popularity") list = sortResults(list, f.sort);
+    list = sortResults(list, f.sort);
+    // "Newest" means newest released: announced titles go after the rest
+    // (browsing leaves them out at TMDB already)
+    if (f.sort === "newest") {
+      const out = (r) => dateOf(r) > today;
+      list = [...list.filter((r) => !out(r)), ...list.filter(out)];
+    }
   } else {
     const types = ["movie", "tv"].filter((t) => typeAllowed(t, f));
-    const requests = types.flatMap((type) => PAGES.map((n) => ({ path: discoverPath(type, f, n), type })));
-    list = sortResults((await fetchResults(requests, apiKey, signal)).filter((r) => matchesFilters(r, f)), f.sort);
+    const requests = types.flatMap((type) => discoverPaths(type, f, today).map((path) => ({ path, type })));
+    // Browsing has no relevance: most popular first
+    const sort = f.sort === "relevance" ? "popularity" : f.sort;
+    list = sortResults((await fetchResults(requests, apiKey, signal)).filter((r) => matchesFilters(r, f)), sort);
   }
   return dedupe(list).slice(0, MAX_RESULTS);
 }
@@ -338,7 +377,12 @@ export async function fetchGenres(type, apiKey, signal) {
     ((await tmdbFetch(`/genre/${t}/list`, apiKey, { signal }))?.genres || [])
       .filter((g) => g.id !== ANIMATION);
   if (type === "movie" || type === "tv") return load(type);
-  const [movie, tv] = await Promise.all([load("movie").catch(() => []), load("tv").catch(() => [])]);
+  // A failed list just leaves its genres out; a cancelled load is passed on
+  const orNothing = (e) => {
+    if (signal?.aborted) throw e;
+    return [];
+  };
+  const [movie, tv] = await Promise.all([load("movie").catch(orNothing), load("tv").catch(orNothing)]);
   const seriesOnly = tv.filter((g) => !MOVIE_GENRES.has(g.id) && !GENRE_EQUIV[g.id]);
   return [...movie, ...seriesOnly].sort((a, b) => a.name.localeCompare(b.name));
 }

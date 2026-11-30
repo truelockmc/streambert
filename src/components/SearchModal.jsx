@@ -3,6 +3,9 @@ import { tmdbFetch, imgUrl } from "../utils/api";
 import { SearchIcon, CloseIcon, FilterIcon } from "./Icons";
 import { storage } from "../utils/storage";
 import { useTranslation, Trans } from "react-i18next";
+import FilterDropdown from "./FilterDropdown";
+import { useRatings } from "../utils/useRatings";
+import { getAgeLimitSetting, isRestricted } from "../utils/ageRating";
 import {
   CATEGORY_IDS,
   DEFAULT_FILTERS,
@@ -25,20 +28,8 @@ const FILTERS_KEY = "searchFilters";
 
 const loadFilters = () => normalizeFilters(storage.get(FILTERS_KEY));
 
-function FilterSelect({ label, value, onChange, options }) {
-  return (
-    <label className="search-filter">
-      <span className="search-filter-label">{label}</span>
-      <select className="search-filter-input" value={value} onChange={(e) => onChange(e.target.value)}>
-        {options.map((o) => (
-          <option key={o.value} value={o.value} disabled={o.disabled}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
+const NO_ITEMS = [];
+const ratingKey = (r) => `${r.media_type === "tv" ? "tv" : "movie"}_${r.id}`;
 
 // A 4-digit year; a text field (not type="number") so the mouse wheel and
 // arrow keys don't change it by accident, with a numeric keypad on phones.
@@ -74,15 +65,33 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
   // Remembered filters are shown open, so it's clear why results are narrowed
   const [showFilters, setShowFilters] = useState(() => activeFilterCount(loadFilters()) > 0);
   const [genres, setGenres] = useState([]);
+  // A search is waiting for its debounce or its results
+  const [pending, setPending] = useState(false);
   const inputRef = useRef();
-  const filterCount = activeFilterCount(filters);
+  // What the search uses: a year still being typed ("19") doesn't count yet
+  const effective = useMemo(() => normalizeFilters(filters), [filters]);
+  const filterCount = activeFilterCount(effective);
   const active = filterCount > 0;
-  const filtersKey = JSON.stringify(filters);
+  const filtersKey = JSON.stringify(effective);
+
+  // Age limit: on a limited profile a result only shows once its rating is
+  // known and allowed, the same as Home's rows (plain search included)
+  const [ageLimit] = useState(() => getAgeLimitSetting(storage));
+  const { ratingsMap } = useRatings(ageLimit == null ? NO_ITEMS : results);
+  const visibleResults = useMemo(() => {
+    if (ageLimit == null) return results;
+    return results.filter((r) => {
+      const rating = ratingsMap[ratingKey(r)];
+      return rating && !isRestricted(rating.minAge, ageLimit);
+    });
+  }, [results, ratingsMap, ageLimit]);
+  const ratingPending = ageLimit != null && results.some((r) => !ratingsMap[ratingKey(r)]);
 
   const setFilter = useCallback((key, value) => {
     setFilters((prev) => {
       const next = updateFilters(prev, key, value);
-      storage.set(FILTERS_KEY, next);
+      // Store only what's complete (a half-typed year would be dropped anyway)
+      storage.set(FILTERS_KEY, normalizeFilters(next));
       return next;
     });
   }, []);
@@ -96,7 +105,9 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
     if (!showFilters || !apiKey || offline) return;
     const controller = new AbortController();
     fetchGenres(filters.type, apiKey, controller.signal)
-      .then(setGenres)
+      .then((list) => {
+        if (!controller.signal.aborted) setGenres(list);
+      })
       .catch(() => {});
     return () => controller.abort();
   }, [showFilters, filters.type, apiKey, offline]);
@@ -110,8 +121,11 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
     if (!query.trim() && !active) {
       setResults([]);
       setLoading(false);
+      setPending(false);
       return;
     }
+    // From now until results arrive, an empty list doesn't mean "no matches"
+    setPending(true);
     let mounted = true;
     // Cancels this search's TMDB requests once a newer one starts
     const controller = new AbortController();
@@ -119,7 +133,7 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
       setLoading(true);
       try {
         if (active) {
-          const list = await advancedSearch(query, filters, apiKey, controller.signal);
+          const list = await advancedSearch(query, effective, apiKey, controller.signal);
           if (mounted) setResults(list);
         } else {
           const data = await tmdbFetch(
@@ -136,14 +150,17 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
           }
         }
       } catch {}
-      if (mounted) setLoading(false);
+      if (mounted) {
+        setLoading(false);
+        setPending(false);
+      }
     }, 380);
     return () => {
       mounted = false;
       clearTimeout(timer);
       controller.abort();
     };
-    // filtersKey stands in for the filters object
+    // filtersKey stands in for the effective filters
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, apiKey, filtersKey]);
 
@@ -158,6 +175,10 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
     genre: [
       { value: "", label: t("search.filters.anyGenre") },
       ...genres.map((g) => ({ value: String(g.id), label: g.name })),
+      // The saved genre while the list loads (or offline), so it still shows as set
+      ...(filters.genre && !genres.some((g) => String(g.id) === filters.genre)
+        ? [{ value: filters.genre, label: t("search.filters.selectedGenre") }]
+        : []),
     ],
     lang: [
       { value: "", label: t("search.filters.anyLanguage") },
@@ -169,7 +190,7 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
       ...MIN_RATINGS.map((v) => ({ value: v, label: `★ ${v}+` })),
     ],
     sort: SORTS.map((v) => ({ value: v, label: t(`search.filters.sorts.${v}`) })),
-  }), [t, lang, genres, filters.type]);
+  }), [t, lang, genres, filters.type, filters.genre]);
 
   const addToHistory = useCallback((term) => {
     const trimmed = term.trim();
@@ -267,13 +288,13 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
 
         {showFilters && (
           <div className="search-filters" id="search-filters">
-            <FilterSelect label={t("search.filters.type")} value={filters.type}
+            <FilterDropdown label={t("search.filters.type")} value={filters.type}
               onChange={(v) => setFilter("type", v)} options={filterOptions.type} />
-            <FilterSelect label={t("search.filters.category")} value={filters.category}
+            <FilterDropdown label={t("search.filters.category")} value={filters.category}
               onChange={(v) => setFilter("category", v)} options={filterOptions.category} />
-            <FilterSelect label={t("search.filters.genre")} value={filters.genre}
+            <FilterDropdown label={t("search.filters.genre")} value={filters.genre}
               onChange={(v) => setFilter("genre", v)} options={filterOptions.genre} />
-            <FilterSelect label={t("search.filters.language")} value={filters.lang}
+            <FilterDropdown label={t("search.filters.language")} value={filters.lang}
               onChange={(v) => setFilter("lang", v)} options={filterOptions.lang} />
             <div className="search-filter">
               <span className="search-filter-label">{t("search.filters.year")}</span>
@@ -285,9 +306,9 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
                   placeholder={t("search.filters.yearTo")} ariaLabel={t("search.filters.yearToLabel")} />
               </div>
             </div>
-            <FilterSelect label={t("search.filters.rating")} value={filters.minRating}
+            <FilterDropdown label={t("search.filters.rating")} value={filters.minRating}
               onChange={(v) => setFilter("minRating", v)} options={filterOptions.minRating} />
-            <FilterSelect label={t("search.filters.sort")} value={filters.sort}
+            <FilterDropdown label={t("search.filters.sort")} value={filters.sort}
               onChange={(v) => setFilter("sort", v)} options={filterOptions.sort} />
             {active && (
               <button className="btn btn-ghost search-filter-reset" onClick={resetFilters}>
@@ -315,13 +336,13 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
             </div>
           )}
 
-          {!offline && loading && (
+          {!offline && (loading || (ratingPending && visibleResults.length === 0)) && (
             <div className="loader">
               <div className="spinner" />
             </div>
           )}
 
-          {!loading && (query || active) && results.length === 0 && (
+          {!loading && !pending && !ratingPending && (query || active) && visibleResults.length === 0 && (
             <div className="search-empty">
               {!query
                 ? t("search.filters.noMatches")
@@ -332,7 +353,7 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
           )}
 
           {!loading &&
-            results.map((r) => (
+            visibleResults.map((r) => (
               <div
                 key={`${r.media_type}_${r.id}`}
                 className="search-result"

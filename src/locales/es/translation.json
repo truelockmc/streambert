@@ -841,6 +841,7 @@
       "anyGenre": "",
       "anyLanguage": "",
       "anyRating": "",
+      "selectedGenre": "",
       "noMatches": "",
       "noResults": "",
       "types": {
@@ -861,6 +862,7 @@
         "indian": ""
       },
       "sorts": {
+        "relevance": "",
         "popularity": "",
         "rating": "",
         "votes": "",

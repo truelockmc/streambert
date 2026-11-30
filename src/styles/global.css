@@ -570,6 +570,12 @@ body.no-anim *::after {
     border-radius: 12px;
     overflow: hidden;
     box-shadow: 0 24px 60px color-mix(in srgb, var(--bg) 70%, transparent);
+    /* Never taller than the screen below the overlay's top padding: the
+       results list shrinks (and scrolls) to make room for the filters */
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 96px);
+    max-height: calc(100dvh - 96px);
 }
 
 .search-input-wrap {
@@ -682,6 +688,75 @@ body.no-anim *::after {
 .search-filter-dash {
     color: var(--text3);
 }
+/* In-app dropdown (FilterDropdown) */
+.filter-dropdown {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    text-align: left;
+    cursor: pointer;
+}
+.filter-dropdown-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.filter-dropdown-chevron {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    color: var(--text3);
+}
+.filter-dropdown[aria-expanded="true"] {
+    border-color: var(--text3);
+}
+.filter-dropdown-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 300; /* above the search overlay (200) */
+}
+.filter-dropdown-list {
+    position: fixed;
+    overflow-y: auto;
+    padding: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 16px 40px color-mix(in srgb, var(--bg) 70%, transparent);
+    display: flex;
+    flex-direction: column;
+}
+.filter-dropdown-option {
+    flex-shrink: 0;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+.filter-dropdown-option:hover,
+.filter-dropdown-option:focus-visible,
+.filter-dropdown-option.gamepad-focused {
+    background: var(--surface2);
+}
+/* Mouse/keyboard: the background is enough; remote/gamepad keep their ring */
+.filter-dropdown-option:focus-visible:not(.gamepad-focused) {
+    outline: none;
+}
+.filter-dropdown-option--selected {
+    color: var(--red);
+    font-weight: 600;
+}
+.filter-dropdown-option:disabled {
+    color: var(--text3);
+    opacity: 0.5;
+    cursor: default;
+}
 .search-filter-reset {
     justify-self: start;
     padding: 7px 12px;
@@ -701,8 +776,14 @@ body.no-anim *::after {
 
 .search-results {
     max-height: 480px;
+    flex: 0 1 auto;
+    min-height: 0;
     overflow-y: auto;
     padding: 8px;
+}
+.search-input-wrap,
+.search-filters {
+    flex-shrink: 0;
 }
 
 .search-result {

@@ -3,7 +3,10 @@ import { test } from "node:test";
 import {
   DEFAULT_FILTERS,
   activeFilterCount,
+  advancedSearch,
   discoverPath,
+  discoverPaths,
+  genreCombinations,
   filtersActive,
   genreIdsFor,
   languageName,
@@ -33,13 +36,17 @@ test("stored filters: unknown values dropped, inconsistent category reset", () =
   assert.equal(n.type, "movie");
   assert.equal(n.category, "all"); // reality is series-only
   assert.equal(n.lang, "");
-  assert.equal(n.sort, "popularity");
+  assert.equal(n.sort, "relevance");
   assert.equal(n.minRating, "7");
   assert.equal(n.genre, "35");
   assert.equal(n.yearFrom, "1999");
   assert.equal(n.yearTo, "");
   assert.equal(filtersActive(DEFAULT_FILTERS), false);
   assert.equal(activeFilterCount(f({ type: "tv", sort: "newest" })), 2);
+  // A year only counts once it is complete
+  assert.equal(activeFilterCount(f({ yearFrom: "19" })), 0);
+  assert.equal(filtersActive(f({ yearTo: "199" })), false);
+  assert.equal(activeFilterCount(f({ yearFrom: "1999" })), 1);
 });
 
 test("changing the type keeps genre and category consistent", () => {
@@ -133,4 +140,35 @@ test("sorting and language names", () => {
   assert.equal(languageName("ja", "en"), "Japanese");
   assert.equal(languageName("de", "de"), "Deutsch");
   assert.equal(languageName("cn", "en"), "Cantonese");
+});
+
+test("genre combinations: each any-of group becomes its own all-of request", () => {
+  assert.deepEqual(genreCombinations([]), [[]]);
+  assert.deepEqual(genreCombinations([[35], [10762, 10751]]), [[35, 10762], [35, 10751]]);
+  assert.deepEqual(genreCombinations([[16], [16]]), [[16]]);
+  // Series, Kids & Family + Comedy: kids and family are each asked for together with comedy
+  const kidsComedy = discoverPaths("tv", f({ type: "tv", category: "kids", genre: "35" }), "2026-11-30").map(params);
+  assert.deepEqual(kidsComedy.map((p) => `${p.with_genres}@${p.page}`), ["10762,35@1", "10762,35@2", "10751,35@1", "10751,35@2"]);
+  // One combination keeps 3 pages
+  assert.deepEqual(discoverPaths("tv", f({ category: "anime" }), "2026-11-30").map((p) => params(p).page), ["1", "2", "3"]);
+  // Reality alone: the any-of pair as two requests rather than a single "|" query is fine too
+  assert.equal(discoverPaths("tv", f({ category: "reality" }), "2026-11-30").length, 4);
+});
+
+test("sorting with search text: relevance keeps TMDB's order, popularity sorts, newest puts unreleased last", async (t) => {
+  const pages = {
+    1: [
+      { id: 1, media_type: "movie", title: "Old", release_date: "2001-01-01", popularity: 5, genre_ids: [] },
+      { id: 2, media_type: "movie", title: "Future", release_date: "2031-01-01", popularity: 9, genre_ids: [] },
+      { id: 3, media_type: "movie", title: "Recent", release_date: "2024-01-01", popularity: 7, genre_ids: [] },
+    ],
+  };
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const page = new URL(url).searchParams.get("page");
+    return new Response(JSON.stringify({ results: pages[page] || [] }), { status: 200 });
+  });
+  const run = async (sort) => (await advancedSearch("x", f({ type: "movie", sort }), `key-${sort}`, undefined, "2026-11-30")).map((r) => r.id);
+  assert.deepEqual(await run("relevance"), [1, 2, 3]);
+  assert.deepEqual(await run("popularity"), [2, 3, 1]);
+  assert.deepEqual(await run("newest"), [3, 1, 2]);
 });
