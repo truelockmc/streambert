@@ -70,7 +70,10 @@ jobs:
 
   release:
     needs: build
-    if: github.ref_type == 'tag' || inputs.tag != ''
+    # Publish whatever built, even if one platform's build failed or never got
+    # a runner (macOS runners are sometimes unavailable for a while). Re-running
+    # the failed build later runs this job again and adds the missing installer.
+    if: ${{ !cancelled() && (github.ref_type == 'tag' || inputs.tag != '') }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
