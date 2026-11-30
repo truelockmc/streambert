@@ -130,6 +130,19 @@ export function clearGamepadFocus() {
 export function confirmGamepadFocus() {
   const el = getGamepadFocus();
   if (!el) return false;
+  // click() doesn't open a dropdown or put the cursor in a text field: focus
+  // it instead, and open a dropdown's list (the list itself takes the arrows
+  // and OK while open).
+  const tag = el.tagName;
+  if (tag === "SELECT" || (tag === "INPUT" && !["button", "checkbox", "radio", "submit", "range"].includes(el.type)) || tag === "TEXTAREA") {
+    el.focus();
+    if (tag === "SELECT") {
+      try {
+        el.showPicker?.();
+      } catch {}
+    }
+    return true;
+  }
   el.click();
   return true;
 }

@@ -589,6 +589,8 @@ body.no-anim *::after {
 
 .search-input {
     flex: 1;
+    /* shrink on narrow screens instead of pushing the buttons out */
+    min-width: 0;
     background: transparent;
     border: none;
     outline: none;
@@ -599,6 +601,102 @@ body.no-anim *::after {
 
 .search-input::placeholder {
     color: var(--text3);
+}
+
+/* Advanced search: filter toggle + panel */
+.search-filter-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    font-size: 13px;
+    color: var(--text2);
+    flex-shrink: 0;
+}
+.search-filter-toggle svg {
+    width: 16px;
+    height: 16px;
+    color: inherit;
+}
+.search-filter-toggle--on {
+    color: var(--text);
+    background: var(--surface2);
+}
+.search-filter-count {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--red);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+}
+.search-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 10px 12px;
+    align-items: end;
+    padding: 14px 20px 16px;
+    border-bottom: 1px solid var(--border);
+    background: color-mix(in srgb, var(--surface2) 45%, transparent);
+}
+.search-filter {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+.search-filter-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    color: var(--text3);
+}
+.search-filter-input {
+    width: 100%;
+    min-width: 0;
+    padding: 7px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface2);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+}
+.search-filter-input:focus {
+    outline: none;
+    border-color: var(--text3);
+}
+.search-filter-years {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.search-filter-year {
+    text-align: center;
+}
+.search-filter-dash {
+    color: var(--text3);
+}
+.search-filter-reset {
+    justify-self: start;
+    padding: 7px 12px;
+    font-size: 13px;
+    color: var(--red);
+}
+/* Phones: two filters per row, and the toggle shows only its icon */
+@media (max-width: 520px) {
+    .search-filters {
+        grid-template-columns: 1fr 1fr;
+        padding: 12px 14px 14px;
+    }
+    .search-filter-toggle-label {
+        display: none;
+    }
 }
 
 .search-results {

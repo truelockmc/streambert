@@ -5,6 +5,7 @@
 // recent history, or well-rated popular anime when they haven't watched any.
 
 import { isAnimeContent, tmdbFetch } from "./api";
+import { localDate } from "./dates";
 
 const ANIME = "with_genres=16&with_original_language=ja";
 const ROW_SIZE = 20;
@@ -68,11 +69,6 @@ export function recentTitles(history, count) {
   return out;
 }
 
-// The user's local date (TMDB release dates are plain dates)
-export function localDate(now = new Date()) {
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
 
 function readFlags() {
   try {

@@ -1,11 +1,60 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { tmdbFetch, imgUrl } from "../utils/api";
-import { SearchIcon, CloseIcon } from "./Icons";
+import { SearchIcon, CloseIcon, FilterIcon } from "./Icons";
 import { storage } from "../utils/storage";
 import { useTranslation, Trans } from "react-i18next";
+import {
+  CATEGORY_IDS,
+  DEFAULT_FILTERS,
+  LANGUAGES,
+  MIN_RATINGS,
+  SORTS,
+  TYPES,
+  activeFilterCount,
+  advancedSearch,
+  categoryFitsType,
+  fetchGenres,
+  languageName,
+  normalizeFilters,
+  updateFilters,
+} from "../utils/advancedSearch";
 
 const HISTORY_KEY = "searchHistory";
 const MAX_HISTORY = 12;
+const FILTERS_KEY = "searchFilters";
+
+const loadFilters = () => normalizeFilters(storage.get(FILTERS_KEY));
+
+function FilterSelect({ label, value, onChange, options }) {
+  return (
+    <label className="search-filter">
+      <span className="search-filter-label">{label}</span>
+      <select className="search-filter-input" value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value} disabled={o.disabled}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+// A 4-digit year; a text field (not type="number") so the mouse wheel and
+// arrow keys don't change it by accident, with a numeric keypad on phones.
+function YearInput({ value, onChange, placeholder, ariaLabel }) {
+  return (
+    <input
+      className="search-filter-input search-filter-year"
+      inputMode="numeric"
+      maxLength={4}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      value={value}
+      onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 4))}
+    />
+  );
+}
 
 function loadHistory() {
   return storage.get(HISTORY_KEY) || [];
@@ -16,12 +65,41 @@ function saveHistory(history) {
 }
 
 export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [history, setHistory] = useState(loadHistory);
+  const [filters, setFilters] = useState(loadFilters);
+  // Remembered filters are shown open, so it's clear why results are narrowed
+  const [showFilters, setShowFilters] = useState(() => activeFilterCount(loadFilters()) > 0);
+  const [genres, setGenres] = useState([]);
   const inputRef = useRef();
+  const filterCount = activeFilterCount(filters);
+  const active = filterCount > 0;
+  const filtersKey = JSON.stringify(filters);
+
+  const setFilter = useCallback((key, value) => {
+    setFilters((prev) => {
+      const next = updateFilters(prev, key, value);
+      storage.set(FILTERS_KEY, next);
+      return next;
+    });
+  }, []);
+  const resetFilters = useCallback(() => {
+    setFilters(DEFAULT_FILTERS);
+    storage.set(FILTERS_KEY, DEFAULT_FILTERS);
+  }, []);
+
+  // Genres for the chosen type, in the UI language (loaded once the panel opens)
+  useEffect(() => {
+    if (!showFilters || !apiKey || offline) return;
+    const controller = new AbortController();
+    fetchGenres(filters.type, apiKey, controller.signal)
+      .then(setGenres)
+      .catch(() => {});
+    return () => controller.abort();
+  }, [showFilters, filters.type, apiKey, offline]);
 
   useEffect(() => {
     const tid = setTimeout(() => inputRef.current?.focus(), 50);
@@ -29,24 +107,33 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
   }, []);
 
   useEffect(() => {
-    if (!query.trim()) {
+    if (!query.trim() && !active) {
       setResults([]);
+      setLoading(false);
       return;
     }
     let mounted = true;
+    // Cancels this search's TMDB requests once a newer one starts
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
-        const data = await tmdbFetch(
-          `/search/multi?query=${encodeURIComponent(query)}&page=1`,
-          apiKey,
-        );
-        if (mounted) {
-          setResults(
-            (data.results || [])
-              .filter((r) => r.media_type !== "person")
-              .slice(0, 12),
+        if (active) {
+          const list = await advancedSearch(query, filters, apiKey, controller.signal);
+          if (mounted) setResults(list);
+        } else {
+          const data = await tmdbFetch(
+            `/search/multi?query=${encodeURIComponent(query)}&page=1`,
+            apiKey,
+            { signal: controller.signal },
           );
+          if (mounted) {
+            setResults(
+              (data.results || [])
+                .filter((r) => r.media_type !== "person")
+                .slice(0, 12),
+            );
+          }
         }
       } catch {}
       if (mounted) setLoading(false);
@@ -54,8 +141,35 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
     return () => {
       mounted = false;
       clearTimeout(timer);
+      controller.abort();
     };
-  }, [query, apiKey]);
+    // filtersKey stands in for the filters object
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, apiKey, filtersKey]);
+
+  const lang = i18n.resolvedLanguage || i18n.language || "en";
+  const filterOptions = useMemo(() => ({
+    type: TYPES.map((v) => ({ value: v, label: t(`search.filters.types.${v}`) })),
+    category: CATEGORY_IDS.map((v) => ({
+      value: v,
+      label: t(`search.filters.categories.${v}`),
+      disabled: !categoryFitsType(v, filters.type),
+    })),
+    genre: [
+      { value: "", label: t("search.filters.anyGenre") },
+      ...genres.map((g) => ({ value: String(g.id), label: g.name })),
+    ],
+    lang: [
+      { value: "", label: t("search.filters.anyLanguage") },
+      ...LANGUAGES.map((v) => ({ value: v, label: languageName(v, lang) }))
+        .sort((a, b) => a.label.localeCompare(b.label, lang)),
+    ],
+    minRating: [
+      { value: "", label: t("search.filters.anyRating") },
+      ...MIN_RATINGS.map((v) => ({ value: v, label: `★ ${v}+` })),
+    ],
+    sort: SORTS.map((v) => ({ value: v, label: t(`search.filters.sorts.${v}`) })),
+  }), [t, lang, genres, filters.type]);
 
   const addToHistory = useCallback((term) => {
     const trimmed = term.trim();
@@ -108,7 +222,7 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
     if (e.key === "Enter" && query.trim()) addToHistory(query);
   };
 
-  const showHistory = !query && history.length > 0;
+  const showHistory = !query && !active && history.length > 0;
 
   return (
     <div
@@ -126,6 +240,17 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKey}
           />
+          <button
+            className={`btn btn-ghost search-filter-toggle${showFilters || active ? " search-filter-toggle--on" : ""}`}
+            onClick={() => setShowFilters((v) => !v)}
+            aria-expanded={showFilters}
+            aria-controls="search-filters"
+            title={t("search.filters.toggle")}
+          >
+            <FilterIcon />
+            <span className="search-filter-toggle-label">{t("search.filters.toggle")}</span>
+            {active && <span className="search-filter-count">{filterCount}</span>}
+          </button>
           {query ? (
             <button
               className="btn btn-ghost btn-icon"
@@ -139,6 +264,38 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
             </button>
           )}
         </div>
+
+        {showFilters && (
+          <div className="search-filters" id="search-filters">
+            <FilterSelect label={t("search.filters.type")} value={filters.type}
+              onChange={(v) => setFilter("type", v)} options={filterOptions.type} />
+            <FilterSelect label={t("search.filters.category")} value={filters.category}
+              onChange={(v) => setFilter("category", v)} options={filterOptions.category} />
+            <FilterSelect label={t("search.filters.genre")} value={filters.genre}
+              onChange={(v) => setFilter("genre", v)} options={filterOptions.genre} />
+            <FilterSelect label={t("search.filters.language")} value={filters.lang}
+              onChange={(v) => setFilter("lang", v)} options={filterOptions.lang} />
+            <div className="search-filter">
+              <span className="search-filter-label">{t("search.filters.year")}</span>
+              <div className="search-filter-years">
+                <YearInput value={filters.yearFrom} onChange={(v) => setFilter("yearFrom", v)}
+                  placeholder={t("search.filters.yearFrom")} ariaLabel={t("search.filters.yearFromLabel")} />
+                <span className="search-filter-dash">–</span>
+                <YearInput value={filters.yearTo} onChange={(v) => setFilter("yearTo", v)}
+                  placeholder={t("search.filters.yearTo")} ariaLabel={t("search.filters.yearToLabel")} />
+              </div>
+            </div>
+            <FilterSelect label={t("search.filters.rating")} value={filters.minRating}
+              onChange={(v) => setFilter("minRating", v)} options={filterOptions.minRating} />
+            <FilterSelect label={t("search.filters.sort")} value={filters.sort}
+              onChange={(v) => setFilter("sort", v)} options={filterOptions.sort} />
+            {active && (
+              <button className="btn btn-ghost search-filter-reset" onClick={resetFilters}>
+                {t("search.filters.reset")}
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="search-results">
           {offline && (
@@ -164,14 +321,20 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
             </div>
           )}
 
-          {!loading && query && results.length === 0 && (
-            <div className="search-empty">{t("search.noResults", { query })}</div>
+          {!loading && (query || active) && results.length === 0 && (
+            <div className="search-empty">
+              {!query
+                ? t("search.filters.noMatches")
+                : active
+                  ? t("search.filters.noResults", { query })
+                  : t("search.noResults", { query })}
+            </div>
           )}
 
           {!loading &&
             results.map((r) => (
               <div
-                key={r.id}
+                key={`${r.media_type}_${r.id}`}
                 className="search-result"
                 onClick={() => handleSelect(r)}
               >
@@ -228,7 +391,7 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
             </div>
           )}
 
-          {!query && history.length === 0 && (
+          {!query && !active && history.length === 0 && (
             <div className="search-hint">
               <Trans i18nKey="search.hint" components={{ kbd: <kbd /> }} />
             </div>

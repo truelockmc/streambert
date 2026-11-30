@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findAnimeSources, localDate, mergeAnimeResults, mixSeriesAndFilms, recentTitles } from "../src/utils/animeRows.js";
+import { findAnimeSources, mergeAnimeResults, mixSeriesAndFilms, recentTitles } from "../src/utils/animeRows.js";
+import { localDate } from "../src/utils/dates.js";
 
 const anime = (id, type = "tv") => ({ id, media_type: type, genre_ids: [16], original_language: "ja" });
 const cartoon = (id) => ({ id, media_type: "tv", genre_ids: [16], original_language: "en" });
