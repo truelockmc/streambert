@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   fetchMovieRating,
   fetchTVRating,
@@ -19,9 +19,11 @@ function readCache() {
   }
 }
 
-function writeCache(cache) {
+// Merge `updates` into what is stored now, so runs that overlap (a restart
+// while an earlier run is still finishing) never overwrite each other's results.
+function writeCache(updates) {
   try {
-    storage.set(CACHE_KEY, cache);
+    storage.set(CACHE_KEY, evictStale({ ...readCache(), ...updates }));
   } catch {}
 }
 
@@ -48,6 +50,8 @@ export function useRatings(items) {
   const [ageLimitSetting] = useState(() => getAgeLimitSetting(storage));
   const [ratingCountry] = useState(() => getRatingCountry(storage));
   const [apiKey] = useState(() => getApiKey());
+  // Ratings already fetched by any run, so a restarted run doesn't refetch them
+  const knownRef = useRef({});
 
   const itemsKey = useMemo(() => {
     if (!items?.length) return "";
@@ -62,7 +66,7 @@ export function useRatings(items) {
 
     // Read cache once for the whole effect run
     const cache = evictStale(readCache());
-    let cacheModified = false;
+    const updates = {};
 
     // Seed from cache immediately (no flash)
     const initial = {};
@@ -72,11 +76,14 @@ export function useRatings(items) {
       const cacheKey = `${type}_${item.id}_${ratingCountry}`;
       const entry = cache[cacheKey];
       const isValid = entry && Date.now() - entry.ts <= CACHE_TTL;
+      const known = knownRef.current[`${type}_${item.id}`];
       if (isValid) {
         initial[`${type}_${item.id}`] = {
           cert: entry.cert,
           minAge: entry.minAge,
         };
+      } else if (known) {
+        initial[`${type}_${item.id}`] = known;
       } else {
         missing.push(item);
       }
@@ -101,21 +108,21 @@ export function useRatings(items) {
             type === "tv"
               ? await fetchTVRating(item.id, apiKey, ratingCountry)
               : await fetchMovieRating(item.id, apiKey, ratingCountry);
-          if (!cancelled) {
-            cache[cacheKey] = {
-              cert: result.cert,
-              minAge: result.minAge,
-              ts: Date.now(),
-            };
-            cacheModified = true;
-            setRatingsMap((prev) => ({ ...prev, [mapKey]: result }));
-          }
+          // Keep the result even if this run was cancelled meanwhile: it is
+          // still correct, and dropping it would only make the next run fetch it again
+          updates[cacheKey] = {
+            cert: result.cert,
+            minAge: result.minAge,
+            ts: Date.now(),
+          };
+          knownRef.current[mapKey] = result;
+          setRatingsMap((prev) => ({ ...prev, [mapKey]: result }));
         } catch {}
         // Avoid "hammering" TMDB
-        if (i < missing.length - 1) await new Promise((r) => setTimeout(r, 80));
+        if (!cancelled && i < missing.length - 1) await new Promise((r) => setTimeout(r, 80));
       }
-      // Write cache once at the end instead of after each item
-      if (cacheModified && !cancelled) writeCache(cache);
+      // Write cache once at the end (also when cancelled) instead of after each item
+      if (Object.keys(updates).length) writeCache(updates);
     })();
 
     return () => {

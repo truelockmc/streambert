@@ -8,10 +8,16 @@ import { isAnimeContent, tmdbFetch } from "./api";
 
 const ANIME = "with_genres=16&with_original_language=ja";
 const ROW_SIZE = 20;
-// How many recent history titles to check for anime, and how many of those
-// to ask TMDB for recommendations.
+// How many recent history titles to check for anime, how many of those to
+// ask TMDB for recommendations, and how many lookups to run at once (the
+// TMDB queue is shared with the rest of Home, New Episodes especially).
 const HISTORY_CANDIDATES = 12;
 const ANIME_SOURCES = 5;
+const CONCURRENCY = 2;
+// Whether a title is anime never changes, so it is remembered across
+// launches and a title is only ever looked up once.
+const FLAGS_KEY = "streambert_animeFlags";
+const MAX_FLAGS = 500;
 
 const tag = (items, type) => (items || []).map((i) => ({ ...i, media_type: type }));
 const keyOf = (item) => `${item.media_type}_${item.id}`;
@@ -62,10 +68,64 @@ export function recentTitles(history, count) {
   return out;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+// The user's local date (TMDB release dates are plain dates)
+export function localDate(now = new Date()) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+function readFlags() {
+  try {
+    return JSON.parse(localStorage.getItem(FLAGS_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+
+function saveFlags(flags) {
+  const entries = Object.entries(flags);
+  try {
+    localStorage.setItem(FLAGS_KEY, JSON.stringify(Object.fromEntries(entries.slice(-MAX_FLAGS))));
+  } catch {}
+}
+
+// Runs `fn` over `items` CONCURRENCY at a time, in order, until `done()`.
+async function eachLimited(items, fn, done = () => false) {
+  for (let i = 0; i < items.length && !done(); i += CONCURRENCY) {
+    await Promise.all(items.slice(i, i + CONCURRENCY).map(fn));
+  }
+}
+
+// The first `count` anime among `candidates` (most recent first), using the
+// remembered flags and looking up only titles never seen before.
+export async function findAnimeSources(candidates, lookup, count = ANIME_SOURCES) {
+  const flags = readFlags();
+  let changed = false;
+  const unknown = candidates.filter((c) => flags[`${c.media_type}_${c.id}`] === undefined);
+  // Done once `count` anime are known with no unchecked title ahead of them,
+  // so a newly watched title is never skipped for older known anime
+  const enough = () => {
+    let found = 0;
+    for (const c of candidates) {
+      const flag = flags[`${c.media_type}_${c.id}`];
+      if (flag === undefined) return false;
+      if (flag && ++found >= count) return true;
+    }
+    return false;
+  };
+  await eachLimited(unknown, async (c) => {
+    const details = await lookup(c);
+    if (details) {
+      flags[`${c.media_type}_${c.id}`] = isAnimeContent(details);
+      changed = true;
+    }
+  }, enough);
+  if (changed) saveFlags(flags);
+  return candidates.filter((c) => flags[`${c.media_type}_${c.id}`] === true).slice(0, count);
+}
 
 export async function loadTrendingAnime(apiKey, signal) {
-  const date = today();
+  const date = localDate();
   const [series, films] = await Promise.all([
     tmdbFetch(`/discover/tv?${ANIME}&sort_by=popularity.desc&first_air_date.lte=${date}`, apiKey, { signal }),
     tmdbFetch(`/discover/movie?${ANIME}&sort_by=popularity.desc&primary_release_date.lte=${date}`, apiKey, { signal }),
@@ -84,27 +144,36 @@ async function wellRatedAnime(apiKey, signal, exclude) {
 
 export async function loadRecommendedAnime(history, apiKey, signal) {
   const exclude = new Set((history || []).map((h) => `${h.media_type === "tv" ? "tv" : "movie"}_${h.id}`));
+  const fetchList = (path, type) =>
+    tmdbFetch(path, apiKey, { signal }).then((d) => tag(d.results, type));
 
-  // History entries don't record genre or language, so look each title up
-  // (usually already cached from when its page was opened).
-  const candidates = recentTitles(history, HISTORY_CANDIDATES);
-  const details = await Promise.all(candidates.map((c) =>
-    tmdbFetch(`/${c.media_type}/${c.id}`, apiKey, { signal }).catch(() => null)));
-  const sources = candidates.filter((_, i) => details[i] && isAnimeContent(details[i])).slice(0, ANIME_SOURCES);
+  // History entries don't record genre or language, so a title is looked up
+  // the first time it is seen and remembered from then on.
+  const sources = await findAnimeSources(
+    recentTitles(history, HISTORY_CANDIDATES),
+    (c) => tmdbFetch(`/${c.media_type}/${c.id}`, apiKey, { signal }).catch((e) => {
+      if (signal?.aborted) throw e;
+      return null;
+    }),
+  );
 
-  if (sources.length > 0) {
-    const lists = await Promise.all(sources.map(async ({ id, media_type: type }) => {
-      try {
-        const recs = tag((await tmdbFetch(`/${type}/${id}/recommendations`, apiKey, { signal })).results, type);
-        if (recs.length > 0) return recs;
-        return tag((await tmdbFetch(`/${type}/${id}/similar`, apiKey, { signal })).results, type);
-      } catch (e) {
-        if (signal?.aborted) throw e;
-        return [];
-      }
-    }));
-    const merged = mergeAnimeResults(lists, exclude);
-    if (merged.length > 0) return merged;
-  }
-  return wellRatedAnime(apiKey, signal, exclude);
+  const lists = new Array(sources.length);
+  await eachLimited(sources.map((s, i) => [s, i]), async ([{ id, media_type: type }, i]) => {
+    try {
+      const recs = await fetchList(`/${type}/${id}/recommendations`, type);
+      // Recommendations for an anime film are often Western animation: use
+      // "similar" too when none of them are anime
+      lists[i] = recs.some(isAnimeContent) ? recs : await fetchList(`/${type}/${id}/similar`, type);
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      lists[i] = [];
+    }
+  });
+  const merged = mergeAnimeResults(lists.filter(Boolean), exclude);
+  if (merged.length >= ROW_SIZE) return merged;
+
+  // Top up a short row with well-rated anime, so it stays full (and still has
+  // something once age-restricted titles are filtered out on Home)
+  const topUp = await wellRatedAnime(apiKey, signal, new Set([...exclude, ...merged.map(keyOf)]));
+  return [...merged, ...topUp].slice(0, ROW_SIZE);
 }
