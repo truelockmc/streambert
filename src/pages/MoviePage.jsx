@@ -109,6 +109,7 @@ export default function MoviePage({
   downloads,
   onGoToDownloads,
   onSelect,
+  onAutoPlayed,
 }) {
   const { t } = useTranslation();
   const [details, setDetails] = useState(null);
@@ -302,7 +303,7 @@ export default function MoviePage({
   useEffect(() => {
     let mounted = true;
     fetchMovieRating(item.id, apiKey, ratingCountry).then((r) => {
-      if (mounted) setRating(r);
+      if (mounted) setRating({ ...r, loaded: true });
     });
     return () => {
       mounted = false;
@@ -754,12 +755,22 @@ export default function MoviePage({
     };
   }, [playing, progressKey, watchedThreshold, playerSource, progressViaFrames]);
 
+  // Continue Watching autoplay runs at most once, and never after the user
+  // has started playback themselves.
+  const autoPlayedRef = useRef(false);
+  const consumeAutoPlay = useCallback(() => {
+    if (autoPlayedRef.current) return;
+    autoPlayedRef.current = true;
+    if (item.autoPlay) onAutoPlayed?.();
+  }, [item.autoPlay, onAutoPlayed]);
+
   const handlePlay = useCallback(() => {
+    consumeAutoPlay();
     setM3u8Url(null);
     setInterceptedSubs([]);
     setPlaying(true);
     onHistory({ ...d, media_type: "movie" });
-  }, [d, onHistory]);
+  }, [d, onHistory, consumeAutoPlay]);
 
   // Intercept fullscreen requests from embedded players (vidsrc / 2embed use
   // the native Fullscreen API which would otherwise fullscreen the entire app).
@@ -830,6 +841,16 @@ export default function MoviePage({
     today.setHours(0, 0, 0, 0);
     return new Date(d.release_date) > today;
   }, [d.release_date]);
+
+  // Opened from Continue Watching: start playing once the details and the
+  // age rating are known.
+  useEffect(() => {
+    if (!item.autoPlay || autoPlayedRef.current || !details) return;
+    if (ageLimitSetting != null && !rating.loaded) return;
+    if (restricted || isUnreleased) return consumeAutoPlay();
+    handlePlay();
+  }, [item.autoPlay, details, ageLimitSetting, rating.loaded, restricted, isUnreleased,
+    handlePlay, consumeAutoPlay]);
 
   // Check if this movie is already downloaded or currently downloading
   const movieDownload = (downloads || []).find(

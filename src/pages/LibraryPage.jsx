@@ -53,7 +53,7 @@ export default function LibraryPage({
                 <MediaCard
                   key={pk}
                   item={item}
-                  onClick={() => onSelect(item)}
+                  onClick={() => onSelect({ ...item, autoPlay: true })}
                   progress={progress[pk] || 0}
                   watched={watched}
                   onMarkWatched={onMarkWatched}

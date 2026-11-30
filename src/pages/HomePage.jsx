@@ -325,7 +325,7 @@ export default function HomePage({
                     <MediaCard
                       key={`${item.media_type}_${item.id}`}
                       item={item}
-                      onClick={() => onSelect(item)}
+                      onClick={() => onSelect({ ...item, autoPlay: true })}
                       progress={progress[pk] || 0}
                       watched={watched}
                       onMarkWatched={onMarkWatched}

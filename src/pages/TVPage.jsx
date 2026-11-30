@@ -443,6 +443,7 @@ export default function TVPage({
   onGoToDownloads,
   onEpisodeChange,
   onSelect,
+  onAutoPlayed,
 }) {
   const { t } = useTranslation();
   const [details, setDetails] = useState(null);
@@ -494,6 +495,10 @@ export default function TVPage({
   const [anilistData, setAnilistData] = useState(null);
   const [anilistSeasons, setAnilistSeasons] = useState(null); // [{seasonNum, title, episodes, year}]
   const [anilistLoading, setAnilistLoading] = useState(false);
+  // `${item.id}_${isAnime}` of the last finished AniList lookup. anilistLoading
+  // only turns on an effect pass after isAnime does, so this is what tells
+  // whether the episode list can still be swapped for AniList seasons.
+  const [anilistSettled, setAnilistSettled] = useState(null);
   const [episodeGroupData, setEpisodeGroupData] = useState(null); // Raw TMDB episode group response
   const [episodeGroupMap, setEpisodeGroupMap] = useState(null); // Map built from TMDB episode group
   // Webview loading overlay
@@ -670,7 +675,7 @@ export default function TVPage({
   useEffect(() => {
     let mounted = true;
     fetchTVRating(item.id, apiKey, ratingCountry).then((r) => {
-      if (mounted) setRating(r);
+      if (mounted) setRating({ ...r, loaded: true });
     });
     return () => {
       mounted = false;
@@ -679,6 +684,9 @@ export default function TVPage({
 
   useEffect(() => {
     if (!apiKey || !item.id) return;
+    // The episode list is rebuilt below, so a Continue Watching / History
+    // episode has to be picked again from the new list.
+    autoSelectKeyRef.current = null;
     // Episode group data already contains all episodes -> no TMDB season fetch
     if (episodeGroupData) {
       setSelectedEp(null);
@@ -740,6 +748,7 @@ export default function TVPage({
   // Fetch AniList metadata for the current title.
   useEffect(() => {
     let mounted = true;
+    const settledKey = `${item.id}_${isAnime}`;
     setAnilistData(null);
     setAnilistSeasons(null);
     if (isAnime) {
@@ -752,13 +761,20 @@ export default function TVPage({
             const seasons = buildAnilistSeasons(data);
             if (seasons?.length) setAnilistSeasons(seasons);
           }
-          if (mounted) setAnilistLoading(false);
+          if (mounted) {
+            setAnilistLoading(false);
+            setAnilistSettled(settledKey);
+          }
         })
         .catch(() => {
-          if (mounted) setAnilistLoading(false);
+          if (mounted) {
+            setAnilistLoading(false);
+            setAnilistSettled(settledKey);
+          }
         });
     } else {
       setAnilistLoading(false);
+      setAnilistSettled(settledKey);
     }
     return () => { mounted = false; };
   }, [item.id, isAnime]);
@@ -1659,8 +1675,18 @@ export default function TVPage({
     // playerSource: the webview is remounted when the UA mode changes
   }, [playing, gamepadEnabled, playerSource]);
 
+  // Continue Watching autoplay runs at most once, and never after the user
+  // has started playback themselves.
+  const autoPlayedRef = useRef(false);
+  const consumeAutoPlay = useCallback(() => {
+    if (autoPlayedRef.current) return;
+    autoPlayedRef.current = true;
+    if (item.autoPlay) onAutoPlayed?.();
+  }, [item.autoPlay, onAutoPlayed]);
+
   const playEpisode = useCallback(
     (ep) => {
+      consumeAutoPlay();
       setM3u8Url(null);
       setInterceptedSubs([]);
       resolvedPlayerUrlRef.current = null;
@@ -1679,8 +1705,24 @@ export default function TVPage({
       });
       // d and selectedSeason are stable within a season view; onHistory is useCallback in App
     },
-    [d, selectedSeason, onHistory],
+    [d, selectedSeason, onHistory, consumeAutoPlay],
   );
+
+  // Opened from Continue Watching: once the episode list is final, the episode
+  // above is selected and the age rating is known, start it right away.
+  const anilistPending = anilistSettled !== `${item.id}_${isAnime}`;
+  useEffect(() => {
+    if (!item.autoPlay || autoPlayedRef.current) return;
+    // The user moved to another season: leave the page as they set it.
+    if (selectedSeason !== Number(item.season)) return consumeAutoPlay();
+    if (!selectedEp || loading || loadingSeason || anilistLoading || anilistPending || episodeGroupPending) return;
+    if (autoSelectKeyRef.current !== `${item.id}_s${selectedSeason}e${item.episode}`) return;
+    if (ageLimitSetting != null && !rating.loaded) return;
+    if (restricted) return consumeAutoPlay();
+    playEpisode(selectedEp);
+  }, [item.autoPlay, item.id, item.season, item.episode, selectedSeason, selectedEp,
+    loading, loadingSeason, anilistLoading, anilistPending, episodeGroupPending,
+    ageLimitSetting, rating.loaded, restricted, playEpisode, consumeAutoPlay]);
 
   const nextEp = useMemo(() => {
     if (!selectedEp || !currentSeasonEpisodes) return null;

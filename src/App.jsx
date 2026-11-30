@@ -735,9 +735,12 @@ export default function App() {
 
   const navigate = useCallback((pg, data = null) => {
     if (pg === "downloads" && isKidsProfile()) return;
+    // Going back to a page opened from Continue Watching shouldn't start
+    // the player again, so the back entry drops the autoPlay flag.
+    const { autoPlay: _autoPlay, ...prevSelected } = selectedRef.current || {};
     setNavStack((prev) => [
       ...prev,
-      { page: pageRef.current, selected: selectedRef.current },
+      { page: pageRef.current, selected: selectedRef.current ? prevSelected : null },
     ]);
     setSelected(data);
     setPage(pg);
@@ -860,6 +863,16 @@ export default function App() {
     },
     [navigate],
   );
+
+  // A page opened from Continue Watching reports here once it has started
+  // (or declined) autoplay, so a remount doesn't start the player again.
+  const clearAutoPlay = useCallback(() => {
+    setSelected((s) => {
+      if (!s?.autoPlay) return s;
+      const { autoPlay: _autoPlay, ...rest } = s;
+      return rest;
+    });
+  }, []);
 
   const saveApiKey = useCallback((key) => {
     secureStorage.set("apikey", key);
@@ -1139,6 +1152,7 @@ export default function App() {
                 downloads={ownDownloads}
                 onGoToDownloads={handleGoToDownloads}
                 onSelect={handleSelectResult}
+                onAutoPlayed={clearAutoPlay}
               />
             )}
             {page === "tv" && selected && (
@@ -1164,6 +1178,7 @@ export default function App() {
                 onGoToDownloads={handleGoToDownloads}
                 onEpisodeChange={setWatchingEpisode}
                 onSelect={handleSelectResult}
+                onAutoPlayed={clearAutoPlay}
               />
             )}
             {page === "history" && (
