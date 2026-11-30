@@ -20,28 +20,3 @@ docker run --rm -v "${PWD}/android:/workspace" -v streambert-gradle:/root/.gradl
 ```
 
 The debug APK is at `android/app/build/outputs/apk/debug/app-debug.apk`. It installs alongside the release app.
-
-## Release signing
-
-Generate the release key once. Run this interactive command in PowerShell and enter the passwords at the prompts.
-
-```powershell
-$keyDir = Join-Path $env:USERPROFILE '.streambert-android'
-New-Item -ItemType Directory -Force -Path $keyDir | Out-Null
-docker run --rm -it -v "${keyDir}:/keys" eclipse-temurin:17-jdk keytool -genkeypair -v -keystore /keys/release.jks -storetype PKCS12 -alias streambert -keyalg RSA -keysize 4096 -validity 36500
-```
-
-Set these GitHub Actions secrets on `Awu05/streambert`. Run the last three commands without passing the values on the command line. Use `streambert` for the alias and the same value for both password secrets if you used the command above.
-
-```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $keyDir 'release.jks'))) | gh secret set ANDROID_KEYSTORE_BASE64 -R Awu05/streambert
-gh secret set ANDROID_KEYSTORE_PASSWORD -R Awu05/streambert
-gh secret set ANDROID_KEY_ALIAS -R Awu05/streambert
-gh secret set ANDROID_KEY_PASSWORD -R Awu05/streambert
-```
-
-Back up the keystore and passwords. Android requires the same signing key for every upgrade.
-
-For a local signed build, set `STREAMBERT_KEYSTORE`, `STREAMBERT_KEYSTORE_PASSWORD`, `STREAMBERT_KEY_ALIAS`, and `STREAMBERT_KEY_PASSWORD` in the build environment. Alternatively, put `storeFile`, `storePassword`, `keyAlias`, and `keyPassword` in the ignored `android/keystore.properties`. The keystore path must be visible to Gradle. Run `./gradlew assembleRelease -PappVersion=2.16.0` from `android/`, substituting the release version.
-
-The GitHub workflow builds and attaches a signed APK on a new version tag when `android/` differs from the latest release with a published APK. If a build or upload fails, the next eligible tag still includes those changes. To rebuild the APK for an existing release, run **Android app** from the Actions tab, enter the release tag, and select **force**.
