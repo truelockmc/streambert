@@ -966,6 +966,8 @@
       "recommended": "Recommended for You",
       "trendingMovies": "Trending Movies",
       "trendingTV": "Trending Series",
+      "trendingAnime": "Trending Anime",
+      "recommendedAnime": "Recommended Anime",
       "topRated": "Top Rated"
     },
     "offline": {

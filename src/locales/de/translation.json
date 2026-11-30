@@ -764,6 +764,8 @@
       "recommended": "",
       "trendingMovies": "",
       "trendingTV": "",
+      "trendingAnime": "Angesagte Anime",
+      "recommendedAnime": "Empfohlene Anime",
       "topRated": ""
     },
     "offline": {

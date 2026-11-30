@@ -9,6 +9,8 @@ export const HOME_ROWS = [
   { id: "recommended", label: "Recommended for You" },
   { id: "trendingMovies", label: "Trending Movies" },
   { id: "trendingTV", label: "Trending Series" },
+  { id: "trendingAnime", label: "Trending Anime", labelKey: "home.rows.trendingAnime" },
+  { id: "recommendedAnime", label: "Recommended Anime", labelKey: "home.rows.recommendedAnime" },
   { id: "topRated", label: "Top Rated" },
 ];
 

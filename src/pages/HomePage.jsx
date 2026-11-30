@@ -9,6 +9,7 @@ import { isRestricted } from "../utils/ageRating";
 import { storage } from "../utils/storage";
 import { loadHomeLayout, loadHomeViewMode } from "../utils/homeLayout";
 import { filterNewEpisodes, loadLatestEpisodes, recentShowIds } from "../utils/newEpisodes";
+import { loadRecommendedAnime, loadTrendingAnime } from "../utils/animeRows";
 
 /**
  * Extract up to `count` unique, recently watched items from the user's
@@ -56,6 +57,8 @@ export default function HomePage({
   const [recommendedItems, setRecommendedItems] = useState([]);
   const [topRatedItems, setTopRatedItems] = useState([]);
   const [latestEpisodes, setLatestEpisodes] = useState([]);
+  const [trendingAnimeItems, setTrendingAnimeItems] = useState([]);
+  const [recommendedAnimeItems, setRecommendedAnimeItems] = useState([]);
 
   // Load layout config (order + visibility) once on mount
   const [layout] = useState(() => loadHomeLayout());
@@ -79,10 +82,14 @@ export default function HomePage({
       ...newEpisodes,
       ...trending.map((i) => ({ ...i, media_type: "movie" })),
       ...trendingTV.map((i) => ({ ...i, media_type: "tv" })),
+      // Anime rows wait for ratings on age-limited profiles, so rate them early
+      ...trendingAnimeItems,
+      ...recommendedAnimeItems,
       ...recommendedItems,
       ...topRatedItems,
     ],
-    [inProgress, newEpisodes, trending, trendingTV, recommendedItems, topRatedItems],
+    [inProgress, newEpisodes, trending, trendingTV, recommendedItems, topRatedItems,
+      trendingAnimeItems, recommendedAnimeItems],
   );
 
   const { ratingsMap, ageLimitSetting } = useRatings(allItems);
@@ -111,6 +118,56 @@ export default function HomePage({
   const filteredRecommendedItems = useMemo(() => {
     return recommendedItems.filter((item) => !itemRestricted(item));
   }, [recommendedItems, itemRestricted]);
+  // Anime rows hold many 16+/18+ titles: on an age-limited profile a title
+  // only shows once its rating is known and allowed (like New Episodes), so
+  // restricted ones never flash up before the ratings arrive.
+  const animeAllowed = useCallback(
+    (item) =>
+      (ageLimitSetting == null || ratingsMap[`${item.media_type === "tv" ? "tv" : "movie"}_${item.id}`]) &&
+      !itemRestricted(item),
+    [ageLimitSetting, ratingsMap, itemRestricted],
+  );
+  const filteredTrendingAnime = useMemo(
+    () => trendingAnimeItems.filter(animeAllowed),
+    [trendingAnimeItems, animeAllowed],
+  );
+  const filteredRecommendedAnime = useMemo(
+    () => recommendedAnimeItems.filter(animeAllowed),
+    [recommendedAnimeItems, animeAllowed],
+  );
+
+  // Recommendations refresh when what was watched recently changes, not just
+  // when history grows (it is capped, and re-watching replaces an entry)
+  const recentHistoryKey = useMemo(
+    () => (history || []).slice().sort((a, b) => (b.watchedAt || 0) - (a.watchedAt || 0))
+      .slice(0, 12).map((h) => `${h.media_type}_${h.id}`).join(","),
+    [history],
+  );
+
+  // Anime rows: only fetched when the row is shown
+  useEffect(() => {
+    if (!apiKey || offline || !rowVisible.trendingAnime) return;
+    const controller = new AbortController();
+    loadTrendingAnime(apiKey, controller.signal)
+      .then(setTrendingAnimeItems)
+      .catch((e) => {
+        if (e.name !== "AbortError") console.warn("Trending anime fetch failed", e);
+      });
+    return () => controller.abort();
+  }, [apiKey, offline, rowVisible.trendingAnime]);
+
+  useEffect(() => {
+    if (!apiKey || offline || !rowVisible.recommendedAnime) return;
+    const controller = new AbortController();
+    loadRecommendedAnime(history, apiKey, controller.signal)
+      .then(setRecommendedAnimeItems)
+      .catch((e) => {
+        if (e.name !== "AbortError") console.warn("Recommended anime fetch failed", e);
+      });
+    return () => controller.abort();
+    // history is read through recentHistoryKey, so progress updates don't refetch
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [apiKey, offline, rowVisible.recommendedAnime, recentHistoryKey]);
 
   // Fetch personalised recommendations from multiple recent history items
   useEffect(() => {
@@ -176,7 +233,7 @@ export default function HomePage({
 
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiKey, offline, history?.length]);
+  }, [apiKey, offline, recentHistoryKey]);
 
   // Fetch top rated movies + TV, merge and shuffle
   useEffect(() => {
@@ -451,6 +508,22 @@ export default function HomePage({
               key="trendingTV"
               items={trendingTVItems}
               title={t("home.rows.trendingTV")}
+              onSelect={onSelect}
+              ratingsMap={enrichedRatingsMap}
+            />
+          );
+        }
+
+        if (id === "trendingAnime" || id === "recommendedAnime") {
+          const items = id === "trendingAnime" ? filteredTrendingAnime : filteredRecommendedAnime;
+          if (items.length === 0) return null;
+          const title = t(`home.rows.${id}`);
+          if (viewMode === "list") return renderList(id, title, null, items);
+          return (
+            <TrendingCarousel
+              key={id}
+              items={items}
+              title={title}
               onSelect={onSelect}
               ratingsMap={enrichedRatingsMap}
             />
