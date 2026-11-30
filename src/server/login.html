@@ -27,6 +27,18 @@
       button:hover { background: var(--red2); box-shadow: 0 0 30px rgba(229, 9, 20, .3); }
       button:disabled { opacity: .6; cursor: default; }
       :focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
+      .field { position: relative; margin-top: .5rem; }
+      .field input { margin-top: 0; padding-right: 3rem; }
+      .field input::-ms-reveal { display: none; }
+      .field .reveal {
+        position: absolute; top: 50%; right: .4rem; transform: translateY(-50%);
+        display: grid; place-items: center; width: 2.25rem; height: 2.25rem; margin: 0; padding: 0;
+        background: none; color: var(--text3); border-radius: 6px;
+      }
+      .field .reveal:hover { background: var(--border); color: var(--text); box-shadow: none; }
+      .field .reveal svg { width: 20px; height: 20px; }
+      .field .reveal .eye-off, .field .reveal[aria-pressed="true"] .eye { display: none; }
+      .field .reveal[aria-pressed="true"] .eye-off { display: block; }
       #error { min-height: 1.4em; margin: .9rem 0 0; color: #ff8a90; font-size: 14px; }
     </style>
   </head>
@@ -34,7 +46,13 @@
     <form>
       <div class="brand"><img src="/logo.svg" alt=""><h1>Streambert</h1></div>
       <label for="password">Password</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+      <div class="field">
+        <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+        <button type="button" class="reveal" aria-label="Show password" aria-pressed="false">
+          <svg class="eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          <svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.6 5.1A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.4 3.3M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M2 2l20 20"/></svg>
+        </button>
+      </div>
       <button type="submit">Sign in</button>
       <p id="error" role="status"></p>
     </form>
@@ -42,9 +60,21 @@
       const form = document.querySelector("form");
       const password = document.getElementById("password");
       const message = document.getElementById("error");
-      const button = form.querySelector("button");
+      const button = form.querySelector('button[type="submit"]');
+      const reveal = form.querySelector(".reveal");
+      // Fixed label + aria-pressed is the standard toggle-button pattern.
+      const setShown = (show) => {
+        password.type = show ? "text" : "password";
+        reveal.setAttribute("aria-pressed", String(show));
+      };
+      reveal.addEventListener("click", () => {
+        setShown(password.type === "password");
+        password.focus();
+      });
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
+        // Password managers only save fields that are type="password".
+        setShown(false);
         button.disabled = true;
         message.textContent = "";
         try {
