@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { imgUrl, isAnimeContent } from "../utils/api";
 import {
+  CloseIcon,
   PlayIcon,
   FilmIcon,
   TVIcon,
@@ -19,6 +20,8 @@ const MediaCard = memo(function MediaCard({
   onMarkUnwatched,
   ageRating,
   restricted,
+  // Set on Continue Watching cards: removes the title from that row
+  onRemove,
 }) {
   const { t } = useTranslation();
   const title = item.title || item.name;
@@ -50,12 +53,12 @@ const MediaCard = memo(function MediaCard({
 
   const openMenu = useCallback(
     (e) => {
-      if (!canMarkWatched) return; // no context menu for whole series
+      if (!canMarkWatched && !onRemove) return; // nothing to offer for a whole series
       e.preventDefault();
       e.stopPropagation();
       setMenu({ x: e.clientX, y: e.clientY });
     },
-    [canMarkWatched],
+    [canMarkWatched, onRemove],
   );
 
   useEffect(() => {
@@ -78,6 +81,13 @@ const MediaCard = memo(function MediaCard({
     e.stopPropagation();
     onMarkUnwatched?.(watchedKey);
     setMenu(null);
+  };
+  const handleRemove = (e) => {
+    // Never also open the title (a Continue Watching card would start playing)
+    e.stopPropagation();
+    e.preventDefault();
+    setMenu(null);
+    onRemove?.();
   };
 
   return (
@@ -139,6 +149,17 @@ const MediaCard = memo(function MediaCard({
               <WatchedIcon size={26} />
             </div>
           )}
+          {onRemove && (
+            <button
+              type="button"
+              className="card-remove"
+              onClick={handleRemove}
+              aria-label={t("mediaCard.removeFromContinue")}
+              title={t("mediaCard.removeFromContinue")}
+            >
+              <CloseIcon />
+            </button>
+          )}
         </div>
         <div className="card-info">
           <div className="card-title" title={title}>
@@ -173,13 +194,18 @@ const MediaCard = memo(function MediaCard({
           style={{ top: menu.y, left: menu.x }}
           onClick={(e) => e.stopPropagation()}
         >
-          {isWatched ? (
+          {canMarkWatched && (isWatched ? (
             <button className="context-menu-item" onClick={handleMarkUnwatched}>
               {t("mediaCard.markUnwatched")}
             </button>
           ) : (
             <button className="context-menu-item" onClick={handleMarkWatched}>
               {t("mediaCard.markWatched")}
+            </button>
+          ))}
+          {onRemove && (
+            <button className="context-menu-item" onClick={handleRemove}>
+              {t("mediaCard.removeFromContinue")}
             </button>
           )}
         </div>

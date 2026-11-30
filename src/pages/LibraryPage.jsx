@@ -9,6 +9,7 @@ import { isRestricted } from "../utils/ageRating";
 export default function LibraryPage({
   history,
   inProgress,
+  onRemoveContinue,
   saved,
   completed,
   sort,
@@ -54,6 +55,7 @@ export default function LibraryPage({
                   key={pk}
                   item={item}
                   onClick={() => onSelect({ ...item, autoPlay: true })}
+                  onRemove={onRemoveContinue ? () => onRemoveContinue(item) : undefined}
                   progress={progress[pk] || 0}
                   watched={watched}
                   onMarkWatched={onMarkWatched}

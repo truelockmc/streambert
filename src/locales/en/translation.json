@@ -705,6 +705,8 @@
     "toast": {
       "controllerConnected": "Controller connected",
       "removedFromWatchlist": "Removed from watchlist",
+      "removedFromContinue": "Removed from Continue Watching",
+      "undo": "Undo",
       "addedToWatchlist": "Added to watchlist"
     },
     "apiStatus": {
@@ -987,7 +989,8 @@
     "badgeTV": "TV",
     "badgeHD": "HD",
     "markWatched": "✓ Mark as Watched",
-    "markUnwatched": "↩ Mark as Unwatched"
+    "markUnwatched": "↩ Mark as Unwatched",
+    "removeFromContinue": "Remove from Continue Watching"
   },
   "trending": {
     "ageRestricted": "Age-restricted",
