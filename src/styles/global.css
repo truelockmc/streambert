@@ -1809,15 +1809,16 @@ body.no-anim *::after {
     background: var(--surface3, var(--border));
 }
 
-/* Remove button on Continue Watching cards. Mouse: shown on hover/focus.
-   Touch screens and TV remote mode have no hover, so it is always shown. */
+/* Remove button on Continue Watching cards, in the top-right corner. Mouse:
+   shown on hover/focus. Touch screens and TV remote mode have no hover, so it
+   is always shown. While it shows, the type badge moves left to make room. */
 .card-remove {
     position: absolute;
-    right: 8px;
-    bottom: 12px; /* above the progress bar */
+    top: 5px;
+    right: 5px;
     z-index: 5;
-    width: 30px;
-    height: 30px;
+    width: 26px;
+    height: 26px;
     display: grid;
     place-items: center;
     padding: 0;
@@ -1830,8 +1831,11 @@ body.no-anim *::after {
     transition: opacity 0.15s, background 0.15s;
 }
 .card-remove svg {
-    width: 15px;
-    height: 15px;
+    width: 13px;
+    height: 13px;
+}
+.card:has(.card-remove) .card-badge {
+    transition: right 0.15s;
 }
 .card:hover .card-remove,
 .card:focus-within .card-remove,
@@ -1839,6 +1843,11 @@ body.no-anim *::after {
 .card-remove.gamepad-focused,
 .card-remove:focus-visible {
     opacity: 1;
+}
+.card:hover:has(.card-remove) .card-badge,
+.card:focus-within:has(.card-remove) .card-badge,
+.card.gamepad-focused:has(.card-remove) .card-badge {
+    right: 38px;
 }
 .card-remove:hover {
     background: var(--red);
@@ -1848,9 +1857,15 @@ body.no-anim *::after {
     .card-remove {
         opacity: 1;
     }
+    .card:has(.card-remove) .card-badge {
+        right: 38px;
+    }
 }
 body.tv-remote .card-remove {
     opacity: 1;
+}
+body.tv-remote .card:has(.card-remove) .card-badge {
+    right: 38px;
 }
 
 @keyframes slideUp {
