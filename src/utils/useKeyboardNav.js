@@ -68,8 +68,12 @@ export function useKeyboardNav({ enabled, onBack }) {
         setGamepadFocus(t, { scroll: false });
         t.blur();
       }
+      const hadFocus = !!getGamepadFocus();
       ensureInitialFocus();
       if (action === "select") return void confirmGamepadFocus();
+      // Nothing was highlighted (e.g. a page just opened): this press only
+      // shows where the highlight starts.
+      if (!hadFocus) return;
       const wasInSidebar = !!getGamepadFocus()?.closest(".sidebar");
       moveGamepadFocus(action);
       // Left into the sidebar lands on its Back arrow (TV remotes' own Back

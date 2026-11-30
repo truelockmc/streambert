@@ -160,12 +160,17 @@ export function dismissActiveOverlay() {
   return false;
 }
 
+// Where the highlight starts when nothing is highlighted, e.g. after a click
+// opened a new page: the page's top-left item, not the sidebar's logo (the
+// sidebar runs along the left, so it would always be the most top-left).
 function pickInitial(candidates) {
   if (candidates.length === 0) return null;
-  const onScreen = candidates.filter(isOnScreen);
+  const page = candidates.filter((el) => !inSidebar(el));
+  const pool = page.length ? page : candidates;
+  const onScreen = pool.filter(isOnScreen);
   let best = null;
   let bestScore = Infinity;
-  for (const el of onScreen.length ? onScreen : candidates) {
+  for (const el of onScreen.length ? onScreen : pool) {
     const r = el.getBoundingClientRect();
     const score = Math.max(0, r.top) * 2 + Math.max(0, r.left);
     if (score < bestScore) {
