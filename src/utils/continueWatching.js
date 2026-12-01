@@ -27,8 +27,11 @@ export function withFinishedProgress(watched, progress, previous = null) {
   }
   return out;
 }
-// Below this percentage an entry was only opened, not really started.
-const STARTED_PERCENT = 2;
+// At or below this percentage an entry was only opened, not really started.
+// Progress is saved as a whole percentage (rounded down), so 0 means it never
+// reached 1%: about 15 s of a 24-minute episode. A short watch (under a
+// minute is 2-4%) still counts and shows in Continue Watching.
+const STARTED_PERCENT = 0;
 
 // The key a title is removed from Continue Watching under: the whole movie
 // or show, not one episode.
