@@ -112,6 +112,7 @@
   },
   "player": {
     "noSource": "No source is available for this title.",
+    "loadingNext": "Loading the next episode…",
     "source": "Source",
     "trySource": "Try {{source}}",
     "streamError": "The stream could not play. Try another source.",

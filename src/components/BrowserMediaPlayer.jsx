@@ -14,6 +14,11 @@ import WebPlayer from "./WebPlayer";
 function useSubtitleSearchMenu({ itemId, mediaType, season, episode, onPick }) {
   const [results, setResults] = useState(null);
   const [status, setStatus] = useState("");
+  // The player stays open across episodes: results are for one episode
+  useEffect(() => {
+    setResults(null);
+    setStatus("");
+  }, [itemId, season, episode]);
   async function search() {
     setStatus("Searching…");
     setResults([]);
@@ -77,6 +82,16 @@ export default function BrowserMediaPlayer({
   const marked = useRef(false);
   const savedPosition = () => storage.get("dlTime_" + progressKey) || 0;
   const progressStart = useRef(savedPosition());
+  // The TV page keeps this player open from one episode to the next (so the
+  // video, and picture-in-picture, stay up): per-episode state starts over.
+  const episodeKey = useRef(progressKey);
+  if (episodeKey.current !== progressKey) {
+    episodeKey.current = progressKey;
+    marked.current = false;
+    progressStart.current = savedPosition();
+  }
+  // The last stream that played, kept on screen while the next one is found
+  const lastReady = useRef(null);
   const statusPanel = useRef(null);
   const hianime = active?.resolver === "hianime";
   const idType = active?.idType;
@@ -104,6 +119,8 @@ export default function BrowserMediaPlayer({
         setStatus({ mode: "error", message: t("player.noSource") });
         return;
       }
+      // Progress of this stream belongs to the episode it was found for
+      const streamKey = progressKey;
       const payload = { sourceId: source, mediaType: kind, requestId, clientId, subtitleLang };
       if (hianime) {
         payload.args = { title, seasonNumber: season || 1, episodeNumber: episode || 1,
@@ -120,7 +137,7 @@ export default function BrowserMediaPlayer({
       if (controller.signal.aborted) return;
       onResolved?.(stream.src);
       onSubtitles?.(stream.subtitles.map(({ src, lang }) => ({ url: src, lang })));
-      setStatus({ mode: "ready", stream });
+      setStatus({ mode: "ready", stream, progressKey: streamKey });
     }
     void resolve().catch((error) => {
       if (!controller.signal.aborted) setStatus({ mode: "error", message: error.message });
@@ -129,7 +146,7 @@ export default function BrowserMediaPlayer({
       controller.abort();
       window.electron.offPlayQueue(handle);
     };
-  }, [itemId, title, mediaType, kind, season, episode, source, idType, hianime, animeAudio,
+  }, [itemId, title, mediaType, kind, season, episode, progressKey, source, idType, hianime, animeAudio,
     selectedAnilistId, waitingForAnime, subtitleLang, apiKey, attempt, onResolved, onSubtitles, t]);
 
   function changeSource(value) {
@@ -152,8 +169,17 @@ export default function BrowserMediaPlayer({
   const sourceLabel = active?.label;
   const sourceStatus = (entry) => t("player.sourceStatus." + entry.web[kind]);
 
-  if (status.mode === "ready") {
-    const { stream } = status;
+  if (status.mode === "ready") lastReady.current = status;
+  // Finding the next episode: keep the last video up (paused at its end) with
+  // a loading note, instead of the status screen, so the <video> element and
+  // picture-in-picture carry over to the next stream.
+  // Only for a different episode: a source change or Retry on the same one
+  // shows the "Finding the stream" screen as before.
+  const carryOver = status.mode === "loading" && lastReady.current &&
+    lastReady.current.progressKey !== progressKey;
+  if (status.mode === "ready" || carryOver) {
+    const shown = carryOver ? lastReady.current : status;
+    const { stream } = shown;
     const subtitles = [
       // HiAnime streams are subtitled releases, so their subtitles start on (as on desktop).
       ...stream.subtitles.map((track) => ({ ...track, label: languageLabel(track.lang), default: hianime })),
@@ -179,14 +205,24 @@ export default function BrowserMediaPlayer({
         ? { id: "dash-download", label: t("player.dashNoDownload"), info: true }
         : onDownload && { id: "download", label: t("movie.download"), onSelect: onDownload },
     ].filter(Boolean);
-    return createPortal(<WebPlayer key={stream.streamId}
+    const loadingNote = carryOver && (
+      <div className="web-player-next web-player-loading-next" role="status">
+        <div className="spinner" />
+        {status.position ? `Waiting for a free slot (${status.position} ahead)…` : t("player.loadingNext")}
+      </div>
+    );
+    return createPortal(<WebPlayer streamId={stream.streamId}
       src={stream.src} kind={stream.kind} startAt={progressStart.current} subtitles={subtitles}
       pickedSubtitle={customTracks[customTracks.length - 1]}
       skipMedia={{ tmdbId: itemId, mediaType, season: tmdbSeason, episode: tmdbEpisode,
         malId: stream.animeEpisode?.malId, animeEpisode: stream.animeEpisode?.number }}
-      title={title} accent={accent} onClose={onClose} onNext={onNext} onEnded={onEnded} overlay={overlay}
+      title={title} accent={accent} onClose={onClose}
+      onNext={carryOver ? undefined : onNext} onEnded={carryOver ? undefined : onEnded}
+      overlay={loadingNote || overlay}
       onError={(message, detail) => setStatus({ mode: "error", message, detail })}
-      onProgress={(value) => recordProgress(value, { progressKey, saveProgress, markWatched, watchedThreshold, alreadyMarked: marked })}
+      onProgress={carryOver ? undefined : (value) => recordProgress(value, {
+        progressKey: shown.progressKey, saveProgress, markWatched, watchedThreshold, alreadyMarked: marked,
+      })}
       menus={menus} />, document.body);
   }
 

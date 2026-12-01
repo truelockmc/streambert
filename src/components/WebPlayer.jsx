@@ -104,7 +104,7 @@ export default function WebPlayer(props) {
 }
 
 function Player({
-  src, kind, startAt, subtitles = EMPTY_TRACKS, pickedSubtitle, title, accent, onProgress, onEnded,
+  src, kind, streamId, startAt, subtitles = EMPTY_TRACKS, pickedSubtitle, title, accent, onProgress, onEnded,
   onClose, onError, onNext, overlay, menus = [], skipMedia,
   host, home,
 }) {
@@ -121,6 +121,10 @@ function Player({
   const callbacks = useRef({});
   callbacks.current = { onProgress, onEnded, onError, t };
   const resume = useRef(startAt);
+  // The latest startAt, for when a new stream replaces the current one in the
+  // same <video> (next episode: the video, and picture-in-picture, stay up)
+  const startAtRef = useRef(startAt);
+  startAtRef.current = startAt;
   const reportedCredits = useRef(false);
   const hideTimer = useRef(null);
   const hintTimer = useRef(null);
@@ -204,7 +208,20 @@ function Player({
     const video = videoRef.current;
     let cancelled = false;
     let native = kind !== "hls" && kind !== "dash";
+    // Per-stream state starts over (the first run is the initial state anyway)
+    resume.current = startAtRef.current;
+    reportedCredits.current = false;
+    setStarted(false);
+    setAt(0);
+    setDuration(0);
+    setLevels([]);
+    setQuality(-1);
+    setDashTracks(EMPTY_TRACKS);
     const report = () => callbacks.current.onProgress?.({ currentTime: video.currentTime, duration: video.duration });
+    // The parent's onProgress belongs to one episode. When the next stream
+    // replaces this one, the parent has already moved on, so this stream's
+    // last report goes through the callback it started with.
+    const reportOwn = callbacks.current.onProgress;
     const interval = setInterval(() => { if (!video.paused) report(); }, 5000);
     // Autoplay with sound can be refused (iOS needs a fresh tap): then start muted.
     const tryPlay = () => {
@@ -304,7 +321,7 @@ function Player({
       video.removeEventListener("loadedmetadata", onMetadata);
       video.removeEventListener("pause", report);
       video.removeEventListener("ended", ended);
-      report();
+      reportOwn?.({ currentTime: video.currentTime, duration: video.duration });
       hls.current?.destroy();
       hls.current = null;
       dash.current?.reset();
@@ -313,7 +330,7 @@ function Player({
       video.removeAttribute("src");
       video.load();
     };
-  }, [src, kind]);
+  }, [src, kind, streamId]);
 
   // Opening the panel or a submenu moves focus into it.
   useEffect(() => {

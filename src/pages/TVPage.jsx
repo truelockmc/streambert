@@ -2005,8 +2005,10 @@ export default function TVPage({
             </div>
           </div>
 
+          {/* Keyed per show, not per episode: the next episode plays in the same
+              player, so its video and picture-in-picture stay up */}
           {isWebBuild() && playing && selectedEp && !restricted && (
-            <Suspense fallback={null}><BrowserMediaPlayer key={`tv_${item.id}_s${selectedSeason}e${selectedEp.episode_number}`}
+            <Suspense fallback={null}><BrowserMediaPlayer key={`tv_${item.id}`}
               itemId={item.id} title={title} mediaType="tv" anime={isAnime} apiKey={apiKey}
               anilistId={anilistSeasons?.find((season) => season.seasonNum === selectedSeason)?.id ?? anilistData?.id}
               animeLoading={anilistLoading}
