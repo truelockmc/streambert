@@ -3009,6 +3009,12 @@ const EpisodeCard = memo(function EpisodeCard({
             <PlayIcon />
           </div>
         )}
+        {epWatched && !isPlaying && !restricted && !epUnreleased && (
+          <div className="episode-watched-badge">
+            <WatchedIcon size={12} />
+            {t("tv.episodes.watched")}
+          </div>
+        )}
       </div>
       <div className="episode-info">
         <div

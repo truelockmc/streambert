@@ -1,5 +1,18 @@
 // Progress at or above this percentage counts as finished.
 export const FINISHED_PERCENT = 90;
+// The watched map plus everything played to the end (progress at or above
+// FINISHED_PERCENT), for showing what has been finished. Returns `watched`
+// itself when nothing is added, so memoized consumers don't re-render.
+export function withFinishedProgress(watched, progress) {
+  let out = watched;
+  for (const [key, pct] of Object.entries(progress || {})) {
+    if (pct >= FINISHED_PERCENT && !watched?.[key]) {
+      if (out === watched) out = { ...watched };
+      out[key] = true;
+    }
+  }
+  return out || {};
+}
 // Below this percentage an entry was only opened, not really started.
 const STARTED_PERCENT = 2;
 

@@ -40,7 +40,7 @@ import { useGamepadNav } from "./utils/useGamepadNav";
 import { useTvRemoteMode } from "./utils/tvRemoteMode";
 import { useKeyboardNav } from "./utils/useKeyboardNav";
 import { installAndroidBack, isAndroidApp } from "./web/androidApp";
-import { continueKey, getContinueWatching } from "./utils/continueWatching";
+import { FINISHED_PERCENT, continueKey, getContinueWatching, withFinishedProgress } from "./utils/continueWatching";
 import { enableDragScroll } from "./utils/dragScroll";
 
 // Lazy-loaded pages: each chunk is only downloaded when the user first visits
@@ -1003,7 +1003,10 @@ export default function App() {
       storage.set("watched", next);
       return next;
     });
-  }, []);
+    // Played to the end also counts as watched (see watchedView), so
+    // unwatching has to take that progress back too
+    if ((storage.get("progress") || {})[key] >= FINISHED_PERCENT) saveProgress(key, 0);
+  }, [saveProgress]);
 
   const removeHistory = useCallback((item) => {
     setHistory((prev) => {
@@ -1018,6 +1021,10 @@ export default function App() {
       return next;
     });
   }, []);
+
+  // What pages show as watched: marked watched, or played to the end
+  // (FINISHED_PERCENT), the same rule Continue Watching uses
+  const watchedView = useMemo(() => withFinishedProgress(watched, progress), [watched, progress]);
 
   const inProgress = useMemo(
     () => getContinueWatching(history, progress, watched, continueDismissed),
@@ -1141,7 +1148,7 @@ export default function App() {
                 onRemoveContinue={removeFromContinue}
                 offline={offline}
                 onRetry={retryHome}
-                watched={watched}
+                watched={watchedView}
                 onMarkWatched={markWatched}
                 onMarkUnwatched={markUnwatched}
                 history={history}
@@ -1165,7 +1172,7 @@ export default function App() {
                   navigate("settings", { section: section || null })
                 }
                 onDownloadStarted={handleDownloadStarted}
-                watched={watched}
+                watched={watchedView}
                 onMarkWatched={markWatched}
                 onMarkUnwatched={markUnwatched}
                 downloads={ownDownloads}
@@ -1190,7 +1197,7 @@ export default function App() {
                   navigate("settings", { section: section || null })
                 }
                 onDownloadStarted={handleDownloadStarted}
-                watched={watched}
+                watched={watchedView}
                 onMarkWatched={markWatched}
                 onMarkUnwatched={markUnwatched}
                 downloads={ownDownloads}
@@ -1211,7 +1218,7 @@ export default function App() {
                 sort={librarySort}
                 progress={progress}
                 onSelect={handleSelectResult}
-                watched={watched}
+                watched={watchedView}
                 onMarkWatched={markWatched}
                 onMarkUnwatched={markUnwatched}
                 onRemoveHistory={removeHistory}
@@ -1231,7 +1238,7 @@ export default function App() {
                 onHistory={addHistory}
                 onSaveProgress={saveProgress}
                 progress={progress}
-                watched={watched}
+                watched={watchedView}
                 onMarkWatched={markWatched}
                 onMarkUnwatched={markUnwatched}
                 highlightId={highlightDownload}

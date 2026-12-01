@@ -2355,6 +2355,32 @@ kbd {
     background: rgba(72, 199, 116, 0.1) !important;
 }
 
+/* Finished episode: badge on the thumbnail (with the green card border) */
+.episode-watched-badge {
+    position: absolute;
+    left: 6px;
+    bottom: 6px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px 2px 5px;
+    border-radius: 4px;
+    background: rgba(25, 135, 70, 0.92);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    pointer-events: none;
+}
+.episode-watched-badge svg {
+    color: #fff;
+}
+.episode-card.ep-watched .episode-thumb img {
+    opacity: 0.6;
+}
+
 .episode-card.ep-watched {
     border-color: rgba(72, 199, 116, 0.45);
     background: rgba(72, 199, 116, 0.04);

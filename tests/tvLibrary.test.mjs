@@ -420,3 +420,13 @@ test("getContinueWatching: removed titles stay hidden until played again", async
   const replayed = [{ id: 1, media_type: "tv", season: 2, episode: 4, watchedAt: 200 }, ...history];
   assert.deepEqual(getContinueWatching(replayed, { ...progress, tv_1_s2e4: 10 }, {}, { tv_1: 150 }).map((i) => i._pk), ["tv_1_s2e4", "movie_7"]);
 });
+
+test("withFinishedProgress: played to the end counts as watched, without copying when nothing changes", async () => {
+  const { withFinishedProgress, FINISHED_PERCENT } = await import("../src/utils/continueWatching.js");
+  const watched = { tv_1_s1e1: true };
+  assert.equal(withFinishedProgress(watched, { tv_1_s1e2: 50 }), watched); // same object
+  const view = withFinishedProgress(watched, { tv_1_s1e2: FINISHED_PERCENT, tv_1_s1e3: 97, tv_1_s1e4: 89 });
+  assert.deepEqual(view, { tv_1_s1e1: true, tv_1_s1e2: true, tv_1_s1e3: true });
+  assert.deepEqual(watched, { tv_1_s1e1: true }); // not modified
+  assert.deepEqual(withFinishedProgress(undefined, undefined), {});
+});
