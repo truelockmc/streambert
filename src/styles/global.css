@@ -2303,6 +2303,19 @@ kbd {
     box-shadow: 0 0 8px rgba(72, 199, 116, 0.5);
     animation: watchedPop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
+/* The check on a watched card is a button: marks it unwatched again */
+.card-watched-badge--button {
+    border: 0;
+    color: inherit;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.15s;
+}
+.card-watched-badge--button:hover,
+.card-watched-badge--button:focus-visible,
+.card-watched-badge--button.gamepad-focused {
+    background: var(--surface2);
+    transform: scale(1.08);
+}
 
 .detail-watched-badge {
     position: absolute;
@@ -2372,10 +2385,33 @@ kbd {
     font-weight: 700;
     letter-spacing: 0.4px;
     text-transform: uppercase;
-    pointer-events: none;
+    border: 0;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.15s;
 }
 .episode-watched-badge svg {
     color: #fff;
+}
+/* It's also the way to unwatch: says so on hover / when highlighted */
+.episode-watched-undo {
+    display: none;
+}
+.episode-watched-badge:hover,
+.episode-watched-badge:focus-visible,
+.episode-watched-badge.gamepad-focused {
+    background: var(--surface2);
+    outline: 1px solid var(--border);
+}
+.episode-watched-badge:hover .episode-watched-label,
+.episode-watched-badge:focus-visible .episode-watched-label,
+.episode-watched-badge.gamepad-focused .episode-watched-label {
+    display: none;
+}
+.episode-watched-badge:hover .episode-watched-undo,
+.episode-watched-badge:focus-visible .episode-watched-undo,
+.episode-watched-badge.gamepad-focused .episode-watched-undo {
+    display: inline;
 }
 .episode-card.ep-watched .episode-thumb img {
     opacity: 0.6;

@@ -145,9 +145,22 @@ const MediaCard = memo(function MediaCard({
             </div>
           )}
           {!isUnreleased && isWatched && (
-            <div className="card-watched-badge">
-              <WatchedIcon size={26} />
-            </div>
+            onMarkUnwatched ? (
+              // Click/tap/OK marks it unwatched again (with Undo)
+              <button
+                type="button"
+                className="card-watched-badge card-watched-badge--button"
+                title={t("mediaCard.markUnwatchedShort")}
+                aria-label={t("mediaCard.markUnwatchedShort")}
+                onClick={handleMarkUnwatched}
+              >
+                <WatchedIcon size={26} />
+              </button>
+            ) : (
+              <div className="card-watched-badge">
+                <WatchedIcon size={26} />
+              </div>
+            )
           )}
           {onRemove && (
             <button

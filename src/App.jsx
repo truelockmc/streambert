@@ -1008,6 +1008,22 @@ export default function App() {
     if ((storage.get("progress") || {})[key] >= FINISHED_PERCENT) saveProgress(key, 0);
   }, [saveProgress]);
 
+  // Unwatch one title/episode, with Undo: puts back the watched mark and
+  // any finished progress markUnwatched cleared. (Whole-season changes use
+  // markUnwatched directly, one toast per episode would be noise.)
+  const unwatchWithUndo = useCallback((key) => {
+    const wasMarked = !!(storage.get("watched") || {})[key];
+    const pct = (storage.get("progress") || {})[key];
+    markUnwatched(key);
+    showToast(i18n.t("app.toast.markedUnwatched"), {
+      label: i18n.t("app.toast.undo"),
+      onClick: () => {
+        if (wasMarked) markWatched(key);
+        if (pct >= FINISHED_PERCENT) saveProgress(key, pct);
+      },
+    });
+  }, [markUnwatched, markWatched, saveProgress, showToast]);
+
   const removeHistory = useCallback((item) => {
     setHistory((prev) => {
       const next = prev.filter((h) => {
@@ -1150,7 +1166,7 @@ export default function App() {
                 onRetry={retryHome}
                 watched={watchedView}
                 onMarkWatched={markWatched}
-                onMarkUnwatched={markUnwatched}
+                onMarkUnwatched={unwatchWithUndo}
                 history={history}
                 saved={saved}
                 apiKey={apiKey}
@@ -1174,7 +1190,7 @@ export default function App() {
                 onDownloadStarted={handleDownloadStarted}
                 watched={watchedView}
                 onMarkWatched={markWatched}
-                onMarkUnwatched={markUnwatched}
+                onMarkUnwatched={unwatchWithUndo}
                 downloads={ownDownloads}
                 onGoToDownloads={handleGoToDownloads}
                 onSelect={handleSelectResult}
@@ -1200,6 +1216,7 @@ export default function App() {
                 watched={watchedView}
                 onMarkWatched={markWatched}
                 onMarkUnwatched={markUnwatched}
+                onUnwatch={unwatchWithUndo}
                 downloads={ownDownloads}
                 onGoToDownloads={handleGoToDownloads}
                 onEpisodeChange={setWatchingEpisode}
@@ -1220,7 +1237,7 @@ export default function App() {
                 onSelect={handleSelectResult}
                 watched={watchedView}
                 onMarkWatched={markWatched}
-                onMarkUnwatched={markUnwatched}
+                onMarkUnwatched={unwatchWithUndo}
                 onRemoveHistory={removeHistory}
               />
             )}
@@ -1240,7 +1257,7 @@ export default function App() {
                 progress={progress}
                 watched={watchedView}
                 onMarkWatched={markWatched}
-                onMarkUnwatched={markUnwatched}
+                onMarkUnwatched={unwatchWithUndo}
                 highlightId={highlightDownload}
                 onClearHighlight={() => setHighlightDownload(null)}
                 onSelect={handleSelectResult}

@@ -445,6 +445,8 @@ export default function TVPage({
   onGoToDownloads,
   onEpisodeChange,
   onSelect,
+  // Unwatch one episode, with Undo (onMarkUnwatched stays for whole seasons)
+  onUnwatch,
   onAutoPlayed,
 }) {
   const { t } = useTranslation();
@@ -2047,7 +2049,7 @@ export default function TVPage({
                   <button
                     className="btn btn-ghost watched-btn"
                     style={{ marginLeft: "auto" }}
-                    onClick={() => onMarkUnwatched?.(currentProgressKey)}
+                    onClick={() => (onUnwatch || onMarkUnwatched)?.(currentProgressKey)}
                   >
                     <WatchedIcon size={14} /> {t("tv.player.watched")}
                   </button>
@@ -2822,6 +2824,7 @@ export default function TVPage({
                         onPlay={playEpisode}
                         onContextMenu={setEpMenu}
                         onGoToDownloads={onGoToDownloads}
+                        onUnwatch={onUnwatch || onMarkUnwatched}
                       />
                     );
                   })}
@@ -2834,7 +2837,7 @@ export default function TVPage({
       {!loading && <>
         <CastStrip cast={credits.cast} onShowAll={() => setShowCast(true)} />
         <MoreLikeThis type="tv" id={item.id} apiKey={apiKey} onSelect={onSelect} progress={progress}
-          watched={watched} onMarkWatched={onMarkWatched} onMarkUnwatched={onMarkUnwatched} />
+          watched={watched} onMarkWatched={onMarkWatched} onMarkUnwatched={onUnwatch || onMarkUnwatched} />
         <DetailsPanel type="tv" details={details} crew={credits.crew} creators={details?.created_by || []} />
       </>}
 
@@ -2875,7 +2878,7 @@ export default function TVPage({
           watchedLabel={t("tv.contextMenu.markWatched")}
           unwatchedLabel={t("tv.contextMenu.markUnwatched")}
           onMarkWatched={() => onMarkWatched?.(epMenu.pk)}
-          onMarkUnwatched={() => onMarkUnwatched?.(epMenu.pk)}
+          onMarkUnwatched={() => (onUnwatch || onMarkUnwatched)?.(epMenu.pk)}
           onMarkNotStarted={() => {
             onMarkUnwatched?.(epMenu.pk);
             saveProgress?.(epMenu.pk, 0);
@@ -2948,6 +2951,7 @@ const EpisodeCard = memo(function EpisodeCard({
   onPlay,
   onContextMenu,
   onGoToDownloads,
+  onUnwatch,
 }) {
   const { t } = useTranslation();
   const pk = `tv_${itemId}_s${selectedSeason}e${ep.episode_number}`;
@@ -3010,10 +3014,21 @@ const EpisodeCard = memo(function EpisodeCard({
           </div>
         )}
         {epWatched && !isPlaying && !restricted && !epUnreleased && (
-          <div className="episode-watched-badge">
+          // Tap/click/OK marks the episode unwatched again (with Undo)
+          <button
+            type="button"
+            className="episode-watched-badge"
+            title={t("tv.contextMenu.markUnwatched")}
+            aria-label={`${t("tv.episodes.watched")}. ${t("tv.contextMenu.markUnwatched")}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onUnwatch?.(pk);
+            }}
+          >
             <WatchedIcon size={12} />
-            {t("tv.episodes.watched")}
-          </div>
+            <span className="episode-watched-label">{t("tv.episodes.watched")}</span>
+            <span className="episode-watched-undo">{t("tv.episodes.unwatch")}</span>
+          </button>
         )}
       </div>
       <div className="episode-info">

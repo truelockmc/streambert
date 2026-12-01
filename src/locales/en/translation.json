@@ -706,6 +706,7 @@
       "controllerConnected": "Controller connected",
       "removedFromWatchlist": "Removed from watchlist",
       "removedFromContinue": "Removed from Continue Watching",
+      "markedUnwatched": "Marked as unwatched",
       "undo": "Undo",
       "addedToWatchlist": "Added to watchlist"
     },
@@ -990,7 +991,8 @@
     "badgeHD": "HD",
     "markWatched": "✓ Mark as Watched",
     "markUnwatched": "↩ Mark as Unwatched",
-    "removeFromContinue": "Remove from Continue Watching"
+    "removeFromContinue": "Remove from Continue Watching",
+    "markUnwatchedShort": "Mark as unwatched"
   },
   "trending": {
     "ageRestricted": "Age-restricted",
@@ -1241,6 +1243,7 @@
       "unreleased": "Unreleased",
       "playing": "Playing",
       "watched": "Watched",
+      "unwatch": "Unwatch",
       "downloadingClickView": "Downloading… - click to view in Downloads",
       "downloadedClickView": "Downloaded - click to view in Downloads"
     }
