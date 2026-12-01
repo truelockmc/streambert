@@ -361,6 +361,8 @@ function Player({
   }
   function changeVolume(value) {
     const video = videoRef.current;
+    // Choosing a volume is the user's own choice: no longer "auto-muted"
+    setAutoMuted(false);
     video.volume = Math.max(0, Math.min(1, value));
     video.muted = video.volume === 0;
     setVolume(video.volume);
@@ -375,16 +377,21 @@ function Player({
   }
   // The browser refused autoplay with sound (e.g. the next episode started in
   // picture-in-picture, where nothing had been clicked yet), so it plays
-  // muted. Any click on the player is a real gesture: use it to unmute. A
-  // click on the picture only unmutes (it doesn't also pause); controls still
-  // do their own job, except the mute buttons, which handle it themselves.
+  // muted. Any real click on the player is a user gesture: use it to unmute.
+  // It only unmutes; playing and pausing stay with whatever was clicked:
+  // - controls do their own job (the mute buttons and volume slider, marked
+  //   data-mute-toggle, handle sound themselves);
+  // - a click on a playing picture doesn't also pause it; on a paused one,
+  //   or with the Options panel open, the picture click works as usual.
   function unmuteOnClick(event) {
     const video = videoRef.current;
     if (!autoMuted || !video?.muted) return;
+    // Programmatic clicks (gamepad A/B) aren't a gesture: unmuting then would
+    // make the browser pause the video instead
+    if (!event.nativeEvent?.isTrusted) return;
     if (event.target.closest?.("[data-mute-toggle]")) return;
     toggleMute();
-    if (video.paused) void video.play().catch(() => {});
-    if (event.target === video) {
+    if (event.target === video && !video.paused && !panel) {
       event.preventDefault();
       event.stopPropagation();
       showControls();
@@ -616,7 +623,7 @@ function Player({
               <button className="web-player-icon" data-mute-toggle onClick={toggleMute} aria-label={muteLabel} title={muteLabel}>
                 {muted ? <MutedIcon /> : <VolumeIcon />}
               </button>
-              <input type="range" aria-label="Volume" tabIndex={-1} min="0" max="1" step="0.05"
+              <input type="range" aria-label="Volume" data-mute-toggle tabIndex={-1} min="0" max="1" step="0.05"
                 value={muted ? 0 : volume} onChange={(event) => changeVolume(Number(event.target.value))} />
             </div>
           </div>
