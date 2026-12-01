@@ -2308,13 +2308,20 @@ kbd {
     border: 0;
     color: inherit;
     cursor: pointer;
-    transition: background 0.15s, transform 0.15s;
+    /* `scale`, not `transform`: the pop-in animation (fill-mode both) keeps
+       owning `transform` after it ends */
+    transition: background 0.15s, scale 0.15s;
 }
 .card-watched-badge--button:hover,
 .card-watched-badge--button:focus-visible,
 .card-watched-badge--button.gamepad-focused {
     background: var(--surface2);
-    transform: scale(1.08);
+    scale: 1.08;
+}
+/* The generic highlight would square it off */
+.card-watched-badge--button.gamepad-focused,
+.card-watched-badge--button:focus-visible {
+    border-radius: 50%;
 }
 
 .detail-watched-badge {

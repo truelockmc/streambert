@@ -525,12 +525,14 @@ export default function MoviePage({
     return () => window.electron.offSubtitleFound(handler);
   }, []);
 
-  // Reset auto-mark guard when a new movie loads or watched state resets
+  // Reset auto-mark guard when a new movie loads or playback starts again.
+  // Not when the watched state changes: unwatching during playback near the
+  // end would otherwise be marked watched again straight away.
   useEffect(() => {
     autoMarkedRef.current = false;
     lastKnownTimeRef.current = 0;
     seekBackCooldownRef.current = 0;
-  }, [item.id, isWatched]);
+  }, [item.id, playing]);
 
   // Show loader instantly when play starts
   useEffect(() => {

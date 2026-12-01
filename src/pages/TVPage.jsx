@@ -95,7 +95,7 @@ import { useSourceId } from "../utils/useSourceId";
 import { setPlayerGamepadActive } from "../utils/gamepadPlayerState";
 import { useTvRemoteMode } from "../utils/tvRemoteMode";
 import { PLAYER_BACK_EVENT } from "../utils/useKeyboardNav";
-import { dismissActiveOverlay } from "../utils/gamepadSpatialNav";
+import { dismissActiveOverlay, keepGamepadFocusIn } from "../utils/gamepadSpatialNav";
 import HiAnimeLoader from "../components/HiAnimeLoader";
 
 // ── Partial-circle progress icon (cached per pct tier) ───────────────────────
@@ -3022,6 +3022,7 @@ const EpisodeCard = memo(function EpisodeCard({
             aria-label={`${t("tv.episodes.watched")}. ${t("tv.contextMenu.markUnwatched")}`}
             onClick={(e) => {
               e.stopPropagation();
+              keepGamepadFocusIn(e.currentTarget.closest(".episode-card"));
               onUnwatch?.(pk);
             }}
           >

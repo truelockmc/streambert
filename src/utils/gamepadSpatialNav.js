@@ -118,6 +118,16 @@ export function setGamepadFocus(el, { scroll = true } = {}) {
   }
 }
 
+// Before a highlighted control inside `container` disappears (e.g. a badge
+// that removes itself), move the highlight to the container, so the next
+// arrow press continues from there instead of the top of the screen.
+export function keepGamepadFocusIn(container) {
+  const focused = getGamepadFocus();
+  if (container && focused && focused !== container && container.contains(focused)) {
+    setGamepadFocus(container, { scroll: false });
+  }
+}
+
 export function getGamepadFocus() {
   return currentEl && document.contains(currentEl) ? currentEl : null;
 }
