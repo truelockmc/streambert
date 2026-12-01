@@ -40,7 +40,7 @@ import { useGamepadNav } from "./utils/useGamepadNav";
 import { useTvRemoteMode } from "./utils/tvRemoteMode";
 import { useKeyboardNav } from "./utils/useKeyboardNav";
 import { installAndroidBack, isAndroidApp } from "./web/androidApp";
-import { continueKey, getContinueWatching } from "./utils/continueWatching";
+import { FINISHED_PERCENT, continueKey, getContinueWatching, withFinishedProgress } from "./utils/continueWatching";
 import { enableDragScroll } from "./utils/dragScroll";
 
 // Lazy-loaded pages: each chunk is only downloaded when the user first visits
@@ -996,14 +996,52 @@ export default function App() {
   }, []);
 
   const markUnwatched = useCallback((key) => {
+    // Played to the end also counts as watched (see watchedView). For such an
+    // item, unwatching also takes back its progress and resume position, and
+    // leaves an explicit "unwatched" mark (false) so a player still running
+    // near the end can't make it watched again by saving 95%.
+    const finishedByProgress = (storage.get("progress") || {})[key] >= FINISHED_PERCENT;
     setWatched((prev) => {
       if (isWebBuild()) prev = storage.get("watched") || {};
       const next = { ...prev };
-      delete next[key];
+      if (finishedByProgress) next[key] = false;
+      else delete next[key];
       storage.set("watched", next);
       return next;
     });
-  }, []);
+    if (finishedByProgress) {
+      saveProgress(key, 0);
+      storage.set("dlTime_" + key, null);
+    }
+  }, [saveProgress]);
+
+  // Unwatch one title/episode, with Undo: puts back the watched mark and
+  // any finished progress markUnwatched cleared. (Whole-season changes use
+  // markUnwatched directly, one toast per episode would be noise.)
+  const unwatchWithUndo = useCallback((key) => {
+    const before = (storage.get("watched") || {})[key];
+    const pct = (storage.get("progress") || {})[key];
+    const resumeAt = storage.get("dlTime_" + key);
+    markUnwatched(key);
+    showToast(i18n.t("app.toast.markedUnwatched"), {
+      label: i18n.t("app.toast.undo"),
+      onClick: () => {
+        if (pct >= FINISHED_PERCENT) {
+          saveProgress(key, pct);
+          if (resumeAt != null) storage.set("dlTime_" + key, resumeAt);
+        }
+        // Put the mark back exactly as it was (true, or none)
+        setWatched((prev) => {
+          if (isWebBuild()) prev = storage.get("watched") || {};
+          const next = { ...prev };
+          if (before === true) next[key] = true;
+          else delete next[key];
+          storage.set("watched", next);
+          return next;
+        });
+      },
+    });
+  }, [markUnwatched, saveProgress, showToast]);
 
   const removeHistory = useCallback((item) => {
     setHistory((prev) => {
@@ -1018,6 +1056,16 @@ export default function App() {
       return next;
     });
   }, []);
+
+  // What pages show as watched: marked watched, or played to the end
+  // (FINISHED_PERCENT), the same rule Continue Watching uses
+  // Same object while the set of watched keys is unchanged, so the memoized
+  // cards don't all re-render on every progress save during playback
+  const watchedViewRef = useRef(null);
+  const watchedView = useMemo(() => {
+    watchedViewRef.current = withFinishedProgress(watched, progress, watchedViewRef.current);
+    return watchedViewRef.current;
+  }, [watched, progress]);
 
   const inProgress = useMemo(
     () => getContinueWatching(history, progress, watched, continueDismissed),
@@ -1141,9 +1189,9 @@ export default function App() {
                 onRemoveContinue={removeFromContinue}
                 offline={offline}
                 onRetry={retryHome}
-                watched={watched}
+                watched={watchedView}
                 onMarkWatched={markWatched}
-                onMarkUnwatched={markUnwatched}
+                onMarkUnwatched={unwatchWithUndo}
                 history={history}
                 saved={saved}
                 apiKey={apiKey}
@@ -1165,9 +1213,9 @@ export default function App() {
                   navigate("settings", { section: section || null })
                 }
                 onDownloadStarted={handleDownloadStarted}
-                watched={watched}
+                watched={watchedView}
                 onMarkWatched={markWatched}
-                onMarkUnwatched={markUnwatched}
+                onMarkUnwatched={unwatchWithUndo}
                 downloads={ownDownloads}
                 onGoToDownloads={handleGoToDownloads}
                 onSelect={handleSelectResult}
@@ -1190,9 +1238,10 @@ export default function App() {
                   navigate("settings", { section: section || null })
                 }
                 onDownloadStarted={handleDownloadStarted}
-                watched={watched}
+                watched={watchedView}
                 onMarkWatched={markWatched}
                 onMarkUnwatched={markUnwatched}
+                onUnwatch={unwatchWithUndo}
                 downloads={ownDownloads}
                 onGoToDownloads={handleGoToDownloads}
                 onEpisodeChange={setWatchingEpisode}
@@ -1211,9 +1260,9 @@ export default function App() {
                 sort={librarySort}
                 progress={progress}
                 onSelect={handleSelectResult}
-                watched={watched}
+                watched={watchedView}
                 onMarkWatched={markWatched}
-                onMarkUnwatched={markUnwatched}
+                onMarkUnwatched={unwatchWithUndo}
                 onRemoveHistory={removeHistory}
               />
             )}
@@ -1231,9 +1280,9 @@ export default function App() {
                 onHistory={addHistory}
                 onSaveProgress={saveProgress}
                 progress={progress}
-                watched={watched}
+                watched={watchedView}
                 onMarkWatched={markWatched}
-                onMarkUnwatched={markUnwatched}
+                onMarkUnwatched={unwatchWithUndo}
                 highlightId={highlightDownload}
                 onClearHighlight={() => setHighlightDownload(null)}
                 onSelect={handleSelectResult}

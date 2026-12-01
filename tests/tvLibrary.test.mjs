@@ -420,3 +420,28 @@ test("getContinueWatching: removed titles stay hidden until played again", async
   const replayed = [{ id: 1, media_type: "tv", season: 2, episode: 4, watchedAt: 200 }, ...history];
   assert.deepEqual(getContinueWatching(replayed, { ...progress, tv_1_s2e4: 10 }, {}, { tv_1: 150 }).map((i) => i._pk), ["tv_1_s2e4", "movie_7"]);
 });
+
+test("withFinishedProgress: played to the end counts as watched; explicit unwatched wins; stable when unchanged", async () => {
+  const { withFinishedProgress, isFinished, FINISHED_PERCENT } = await import("../src/utils/continueWatching.js");
+  const watched = { tv_1_s1e1: true, tv_1_s1e5: false };
+  const view = withFinishedProgress(watched, { tv_1_s1e2: FINISHED_PERCENT, tv_1_s1e3: 97, tv_1_s1e4: 89, tv_1_s1e5: 96 });
+  // e5 was unwatched by the user: its 96% (a player still running) doesn't bring it back
+  assert.deepEqual(view, { tv_1_s1e1: true, tv_1_s1e2: true, tv_1_s1e3: true });
+  assert.deepEqual(watched, { tv_1_s1e1: true, tv_1_s1e5: false }); // not modified
+  // Same keys as before: the previous object is reused (no re-render on progress saves)
+  assert.equal(withFinishedProgress(watched, { tv_1_s1e2: 91, tv_1_s1e3: 99 }, view), view);
+  assert.notEqual(withFinishedProgress(watched, { tv_1_s1e2: 91 }, view), view);
+  assert.deepEqual(withFinishedProgress(undefined, undefined), {});
+
+  assert.equal(isFinished("k", { k: true }, {}), true);
+  assert.equal(isFinished("k", {}, { k: 95 }), true);
+  assert.equal(isFinished("k", { k: false }, { k: 95 }), false);
+  assert.equal(isFinished("k", {}, { k: 50 }), false);
+});
+
+test("getContinueWatching: an unwatched-but-near-the-end episode isn't treated as finished", async () => {
+  const { getContinueWatching } = await import("../src/utils/continueWatching.js");
+  const history = [{ id: 3, media_type: "tv", season: 1, episode: 2, watchedAt: 10 }];
+  assert.deepEqual(getContinueWatching(history, { tv_3_s1e2: 95 }, {}).map((i) => i._pk), []);
+  assert.deepEqual(getContinueWatching(history, { tv_3_s1e2: 95 }, { tv_3_s1e2: false }).map((i) => i._pk), ["tv_3_s1e2"]);
+});

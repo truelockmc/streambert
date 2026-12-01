@@ -1,5 +1,5 @@
 import { buildAnilistSeasons, fetchAnilistData, fetchEpisodeGroup, getTmdbLanguage, isAnimeContent, tmdbFetch } from "./api";
-import { FINISHED_PERCENT } from "./continueWatching";
+import { isFinished } from "./continueWatching";
 import { EPISODE_GROUP_IDS, buildEpisodeGroupMap, findAnilistEpisode } from "./episodeMappings";
 
 const CACHE_KEY = "streambert_newEpisodesCache";
@@ -20,7 +20,7 @@ export function recentShowIds({ continueWatching, saved, history = [], progress 
     if (item.media_type !== "tv" || seen.has(item.id) || item.season == null || item.episode == null) continue;
     seen.add(item.id);
     const key = `tv_${item.id}_s${item.season}e${item.episode}`;
-    const finished = watched[key] || progress[key] >= FINISHED_PERCENT;
+    const finished = isFinished(key, watched, progress);
     if (finished && now - (item.watchedAt || 0) <= CAUGHT_UP_DAYS * DAY) caughtUp.push(item);
   }
   const items = [

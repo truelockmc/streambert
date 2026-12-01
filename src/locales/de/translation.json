@@ -504,6 +504,7 @@
       "controllerConnected": "",
       "removedFromWatchlist": "",
       "removedFromContinue": "",
+      "markedUnwatched": "",
       "undo": "",
       "addedToWatchlist": ""
     },
@@ -788,7 +789,8 @@
     "badgeHD": "",
     "markWatched": "",
     "markUnwatched": "",
-    "removeFromContinue": ""
+    "removeFromContinue": "",
+    "markUnwatchedShort": ""
   },
   "trending": {
     "ageRestricted": "",
@@ -1028,6 +1030,8 @@
       "inappropriateAge": "",
       "unreleased": "",
       "playing": "",
+      "watched": "",
+      "unwatch": "",
       "downloadingClickView": "",
       "downloadedClickView": ""
     }

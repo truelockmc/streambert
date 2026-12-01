@@ -1,5 +1,32 @@
 // Progress at or above this percentage counts as finished.
 export const FINISHED_PERCENT = 90;
+
+// Whether a title/episode counts as finished: marked watched, or played to
+// the end. `watched[key] === false` is an explicit "unwatched" set by the
+// user, which progress alone can't override (a player still running near
+// the end keeps saving 95%).
+export function isFinished(key, watched, progress) {
+  const mark = watched?.[key];
+  if (mark === true) return true;
+  return mark !== false && (progress?.[key] ?? 0) >= FINISHED_PERCENT;
+}
+
+// The watched map plus everything played to the end, for showing what has
+// been finished. Explicit "unwatched" marks (false) are left out. Returns
+// `previous` when the result has the same keys, so memoized consumers don't
+// re-render on every progress save.
+export function withFinishedProgress(watched, progress, previous = null) {
+  const out = {};
+  for (const [key, mark] of Object.entries(watched || {})) if (mark === true) out[key] = true;
+  for (const [key, pct] of Object.entries(progress || {})) {
+    if (pct >= FINISHED_PERCENT && watched?.[key] !== false) out[key] = true;
+  }
+  if (previous) {
+    const keys = Object.keys(out);
+    if (keys.length === Object.keys(previous).length && keys.every((k) => previous[k] === true)) return previous;
+  }
+  return out;
+}
 // Below this percentage an entry was only opened, not really started.
 const STARTED_PERCENT = 2;
 
@@ -26,7 +53,7 @@ export function getContinueWatching(history, progress, watched, dismissed = {}) 
       continue;
     }
     const percent = progress[key];
-    const finished = watched[key] || percent >= FINISHED_PERCENT;
+    const finished = isFinished(key, watched, progress);
     // An episode that was only opened doesn't say where the user is in the
     // show, so an older half-watched episode can still be the show's card.
     if (!finished && !(percent > STARTED_PERCENT)) continue;
@@ -67,7 +94,7 @@ export function nextEpisodeToWatch(showId, seasons, progress = {}, watched = {})
     return { season: regular[0].season_number, episode: 1, reason: "start" };
   }
   const { season, episode, key } = furthest;
-  if (!(watched[key] || progress[key] >= FINISHED_PERCENT)) {
+  if (!isFinished(key, watched, progress)) {
     return { season, episode, reason: "resume" };
   }
   const current = regular.find((s) => s.season_number === season);

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { imgUrl, isAnimeContent } from "../utils/api";
+import { keepGamepadFocusIn } from "../utils/gamepadSpatialNav";
 import {
   CloseIcon,
   PlayIcon,
@@ -77,8 +78,10 @@ const MediaCard = memo(function MediaCard({
     onMarkWatched?.(watchedKey);
     setMenu(null);
   };
+  const cardRef = useRef(null);
   const handleMarkUnwatched = (e) => {
     e.stopPropagation();
+    keepGamepadFocusIn(cardRef.current);
     onMarkUnwatched?.(watchedKey);
     setMenu(null);
   };
@@ -93,6 +96,7 @@ const MediaCard = memo(function MediaCard({
   return (
     <>
       <div
+        ref={cardRef}
         className={`card${isWatched ? " ep-watched" : ""}${isUnreleased ? " card--unreleased" : ""}`}
         onClick={onClick}
         onContextMenu={isUnreleased ? undefined : openMenu}
@@ -145,9 +149,25 @@ const MediaCard = memo(function MediaCard({
             </div>
           )}
           {!isUnreleased && isWatched && (
-            <div className="card-watched-badge">
-              <WatchedIcon size={26} />
-            </div>
+            onMarkUnwatched ? (
+              // Click/tap/OK marks it unwatched again (with Undo)
+              // Remote/gamepad skip it (data-gamepad-ignore): arrows move card
+              // to card, and OK on a card opens it. Unwatch from the title page.
+              <button
+                type="button"
+                data-gamepad-ignore=""
+                className="card-watched-badge card-watched-badge--button"
+                title={t("mediaCard.markUnwatchedShort")}
+                aria-label={t("mediaCard.markUnwatchedShort")}
+                onClick={handleMarkUnwatched}
+              >
+                <WatchedIcon size={26} />
+              </button>
+            ) : (
+              <div className="card-watched-badge">
+                <WatchedIcon size={26} />
+              </div>
+            )
           )}
           {onRemove && (
             <button
