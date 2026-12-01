@@ -152,6 +152,13 @@ body.tv-remote .web-player :focus-visible { outline-width: 5px; }
   right: max(1.25rem, env(safe-area-inset-right)); min-height: 44px;
 }
 
+/* Next-episode prompt near the end: where "Skip" sits, shown with the
+   controls hidden too, so a TV remote reaches it with OK */
+.web-player-next-prompt { display: inline-flex; align-items: center; gap: .5rem; }
+.web-player-next-prompt svg { width: 18px; height: 18px; flex-shrink: 0; }
+/* Under "Skip intro/ending" when both show */
+.web-player-next-prompt--below { top: calc(max(1rem, env(safe-area-inset-top)) + 7.5rem); }
+
 .web-player[data-floating="true"] .web-player-top { padding-top: .25rem; padding-bottom: 1rem; }
 .web-player[data-floating="true"] .web-player-skip { top: 3rem; }
 .web-player[data-floating="true"] .web-player-controls { padding-top: 1rem; padding-bottom: .25rem; }
@@ -161,6 +168,9 @@ body.tv-remote .web-player :focus-visible { outline-width: 5px; }
 
 /* ── Phones ──────────────────────────────────────────────────────────────── */
 @media (max-width: 600px) {
+  /* Below the centred "Tap to unmute" pill, which sits at the same height */
+  .web-player-next-prompt { top: calc(max(1rem, env(safe-area-inset-top)) + 7.5rem); }
+  .web-player-next-prompt--below { top: calc(max(1rem, env(safe-area-inset-top)) + 11rem); }
   .web-player-bar { min-height: 52px; }
   .web-player-icon { width: 40px; }
   .web-player-pill span { display: none; }
