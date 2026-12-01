@@ -1,5 +1,5 @@
 import { buildAnilistSeasons, fetchAnilistData, fetchEpisodeGroup, getTmdbLanguage, isAnimeContent, tmdbFetch } from "./api";
-import { isFinished } from "./continueWatching";
+import { isFinished, wasStarted } from "./continueWatching";
 import { EPISODE_GROUP_IDS, buildEpisodeGroupMap, findAnilistEpisode } from "./episodeMappings";
 
 const CACHE_KEY = "streambert_newEpisodesCache";
@@ -63,26 +63,41 @@ async function episodePosition(id, show, episode, apiKey, signal) {
   return findAnilistEpisode(seasons, data.episodes || [], number);
 }
 
+function seasonCounts(seasons) {
+  const counts = {};
+  for (const season of seasons || []) {
+    if (season.season_number > 0 && season.episode_count > 0) counts[season.season_number] = season.episode_count;
+  }
+  return counts;
+}
+
 function daysSinceAirDate(airDate, now = new Date()) {
   const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   return (today - Date.parse(airDate)) / DAY;
 }
 
+// The show's latest aired episode, whenever it aired: New Episodes keeps the
+// last 14 days (filterNewEpisodes), Up next uses it to know what has aired.
 async function getLatestEpisode(id, apiKey, signal) {
-  const key = `v2:${getTmdbLanguage()}:${id}`;
+  const key = `v3:${getTmdbLanguage()}:${id}`;
   const cached = readCache()[key];
   if (cached?.expiresAt > Date.now()) return cached.item;
   const show = await tmdbFetch(`/tv/${id}`, apiKey, { signal });
   const episode = show.last_episode_to_air;
   let item = null;
-  if (episode?.air_date && Number.isInteger(episode.season_number) && Number.isInteger(episode.episode_number) &&
-    daysSinceAirDate(episode.air_date) <= 14) {
+  if (episode?.air_date && Number.isInteger(episode.season_number) && Number.isInteger(episode.episode_number)) {
     const position = await episodePosition(id, show, episode, apiKey, signal);
+    // Season lengths, for moving from a season's last episode to the next
+    // season's first. Only when the page numbers episodes like TMDB does
+    // (not AniList seasons or episode groups, which number them their own way).
+    const tmdbNumbering = position && !EPISODE_GROUP_IDS[id] &&
+      position.season === episode.season_number && position.episode === episode.episode_number;
     if (position) item = {
       id, media_type: "tv", name: show.name, poster_path: show.poster_path ?? null,
       vote_average: show.vote_average ?? 0, first_air_date: show.first_air_date ?? null,
       ...position, tmdbSeason: episode.season_number, tmdbEpisode: episode.episode_number,
       episodeName: episode.name ?? null, airDate: episode.air_date,
+      seasonCounts: tmdbNumbering ? seasonCounts(show.seasons) : null,
     };
   }
   if (signal.aborted) return null;
@@ -123,4 +138,58 @@ export function filterNewEpisodes(items, inProgress, watched, now = new Date()) 
     if (!(daysSinceAired >= 0 && daysSinceAired <= 14) || watched[key] || continuing.has(key)) return [];
     return [{ ...item, daysSinceAired }];
   }).sort((a, b) => a.daysSinceAired - b.daysSinceAired || a.id - b.id);
+}
+
+// ── Up next ──────────────────────────────────────────────────────────────────
+// Shows whose newest watched episode is finished, played in the last 30 days,
+// with the next episode already out: that next episode, as a Continue
+// Watching card. `latest` are the shows' latest aired episodes (getLatestEpisode).
+const isEarlier = (a, b) => a.season < b.season || (a.season === b.season && a.episode < b.episode);
+
+// The episode after `done`, if it has aired (up to `latest`). Crossing into the
+// next season needs the season lengths; without them, only within a season.
+export function episodeAfter(done, latest) {
+  if (!isEarlier(done, latest)) return null;
+  if (latest.season === done.season) return { season: done.season, episode: done.episode + 1 };
+  const counts = latest.seasonCounts;
+  if (!counts) return null;
+  if (done.episode < (counts[done.season] ?? 0)) return { season: done.season, episode: done.episode + 1 };
+  const nextSeason = Object.keys(counts).map(Number).sort((a, b) => a - b).find((n) => n > done.season);
+  if (nextSeason == null || nextSeason > latest.season) return null;
+  return { season: nextSeason, episode: 1 };
+}
+
+export function upNextEpisodes({ history = [], progress = {}, watched = {}, dismissed = {}, latest = [], now = Date.now() }) {
+  const latestById = new Map(latest.map((item) => [item.id, item]));
+  const seen = new Set();
+  const out = [];
+  for (const entry of history) {
+    if (entry.media_type !== "tv" || entry.season == null || entry.episode == null || seen.has(entry.id)) continue;
+    const key = `tv_${entry.id}_s${entry.season}e${entry.episode}`;
+    const finished = isFinished(key, watched, progress);
+    // An episode only opened (0%) doesn't say where the user is: look further back
+    if (!finished && !wasStarted(progress[key])) continue;
+    seen.add(entry.id);
+    if (!finished) continue; // started but not finished: it's a Continue Watching card already
+    if (now - (entry.watchedAt || 0) > CAUGHT_UP_DAYS * DAY) continue;
+    const removedAt = dismissed[`tv_${entry.id}`];
+    if (removedAt && (entry.watchedAt || 0) <= removedAt) continue;
+    const show = latestById.get(entry.id);
+    if (!show) continue;
+    const next = episodeAfter({ season: entry.season, episode: entry.episode }, show);
+    if (!next) continue;
+    const nextKey = `tv_${entry.id}_s${next.season}e${next.episode}`;
+    if (isFinished(nextKey, watched, progress)) continue;
+    const isLatest = next.season === show.season && next.episode === show.episode;
+    out.push({
+      id: entry.id, media_type: "tv", name: show.name || entry.title,
+      poster_path: show.poster_path ?? entry.poster_path ?? null,
+      vote_average: show.vote_average, first_air_date: show.first_air_date,
+      season: next.season, episode: next.episode,
+      episodeName: isLatest ? show.episodeName : null,
+      ...(isLatest ? { tmdbSeason: show.tmdbSeason, tmdbEpisode: show.tmdbEpisode } : {}),
+      watchedAt: entry.watchedAt, upNext: true, _pk: nextKey,
+    });
+  }
+  return out;
 }

@@ -8,7 +8,7 @@ import { useRatings, getRatingForItem } from "../utils/useRatings";
 import { isRestricted } from "../utils/ageRating";
 import { storage } from "../utils/storage";
 import { loadHomeLayout, loadHomeViewMode } from "../utils/homeLayout";
-import { filterNewEpisodes, loadLatestEpisodes, recentShowIds } from "../utils/newEpisodes";
+import { filterNewEpisodes, loadLatestEpisodes, recentShowIds, upNextEpisodes } from "../utils/newEpisodes";
 import { loadRecommendedAnime, loadTrendingAnime } from "../utils/animeRows";
 
 /**
@@ -51,6 +51,7 @@ export default function HomePage({
   history,
   saved,
   apiKey,
+  continueDismissed = {},
 }) {
   const { t } = useTranslation();
   const hero = trending[0];
@@ -71,15 +72,26 @@ export default function HomePage({
     () => recentShowIds({ continueWatching: inProgress, saved, history, progress, watched }).join(","),
     [inProgress, saved, history, progress, watched],
   );
+  // Finished a show's episode and the next one is out: an "Up next" card
+  const upNext = useMemo(
+    () => upNextEpisodes({ history, progress, watched, dismissed: continueDismissed, latest: latestEpisodes }),
+    [history, progress, watched, continueDismissed, latestEpisodes],
+  );
+  // Continue Watching: started episodes and up-next ones, most recent first
+  const continueItems = useMemo(
+    () => [...inProgress, ...upNext].sort((a, b) => (b.watchedAt || 0) - (a.watchedAt || 0)),
+    [inProgress, upNext],
+  );
+  // An episode shown as Up next isn't repeated in New Episodes
   const newEpisodes = useMemo(
-    () => filterNewEpisodes(latestEpisodes, inProgress, watched),
-    [latestEpisodes, inProgress, watched],
+    () => filterNewEpisodes(latestEpisodes, continueItems, watched),
+    [latestEpisodes, continueItems, watched],
   );
 
   // All items for batch ratings fetch
   const allItems = useMemo(
     () => [
-      ...inProgress,
+      ...continueItems,
       ...newEpisodes,
       ...trending.map((i) => ({ ...i, media_type: "movie" })),
       ...trendingTV.map((i) => ({ ...i, media_type: "tv" })),
@@ -89,7 +101,7 @@ export default function HomePage({
       ...recommendedItems,
       ...topRatedItems,
     ],
-    [inProgress, newEpisodes, trending, trendingTV, recommendedItems, topRatedItems,
+    [continueItems, newEpisodes, trending, trendingTV, recommendedItems, topRatedItems,
       trendingAnimeItems, recommendedAnimeItems],
   );
 
@@ -271,13 +283,14 @@ export default function HomePage({
 
   useEffect(() => {
     setLatestEpisodes([]);
-    if (!apiKey || offline || !rowVisible.newEpisodes || !showIds) return;
+    // Needed by New Episodes and by Continue Watching's "Up next" cards
+    if (!apiKey || offline || !(rowVisible.newEpisodes || rowVisible.continue) || !showIds) return;
     const controller = new AbortController();
     void loadLatestEpisodes(showIds.split(",").map(Number), apiKey, controller.signal, (item) => {
       setLatestEpisodes((items) => [...items, item]);
     });
     return () => controller.abort();
-  }, [apiKey, offline, rowVisible.newEpisodes, showIds]);
+  }, [apiKey, offline, rowVisible.newEpisodes, rowVisible.continue, showIds]);
 
   // Stable pre-built item arrays for carousels, capped at 10
   const trendingMovieItems = useMemo(
@@ -370,12 +383,12 @@ export default function HomePage({
         if (!rowVisible[id]) return null;
 
         if (id === "continue") {
-          if (inProgress.length === 0) return null;
+          if (continueItems.length === 0) return null;
           return (
             <div key="continue" className="section">
               <div className="section-title">{t("home.rows.continue")}</div>
               <div className="cards-grid">
-                {inProgress.map((item) => {
+                {continueItems.map((item) => {
                   const pk = item._pk;
                   const r = getRating(item);
                   const restr = itemRestricted(item);

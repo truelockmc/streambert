@@ -445,3 +445,52 @@ test("getContinueWatching: an unwatched-but-near-the-end episode isn't treated a
   assert.deepEqual(getContinueWatching(history, { tv_3_s1e2: 95 }, {}).map((i) => i._pk), []);
   assert.deepEqual(getContinueWatching(history, { tv_3_s1e2: 95 }, { tv_3_s1e2: false }).map((i) => i._pk), ["tv_3_s1e2"]);
 });
+
+test("up next: the episode after a finished one, when it has aired", async () => {
+  const { upNextEpisodes, episodeAfter } = await import("../src/utils/newEpisodes.js");
+  const day = 24 * 60 * 60 * 1000;
+  const now = Date.parse("2026-12-01T12:00:00Z");
+  const latest = [
+    { id: 1, name: "Same season", season: 2, episode: 8, episodeName: "Newest", seasonCounts: { 1: 10, 2: 8 } },
+    { id: 2, name: "Next season", season: 2, episode: 3, seasonCounts: { 1: 10, 2: 12 } },
+    { id: 3, name: "Caught up", season: 1, episode: 6, seasonCounts: { 1: 6 } },
+    { id: 4, name: "Anime (own numbering)", season: 3, episode: 2, seasonCounts: null },
+    { id: 5, name: "Old", season: 1, episode: 9, seasonCounts: { 1: 9 } },
+    { id: 6, name: "Removed", season: 1, episode: 9, seasonCounts: { 1: 9 } },
+  ];
+  const history = [
+    { id: 1, media_type: "tv", season: 2, episode: 7, watchedAt: now - 1 * day },
+    { id: 2, media_type: "tv", season: 1, episode: 10, watchedAt: now - 2 * day },
+    { id: 3, media_type: "tv", season: 1, episode: 6, watchedAt: now - 3 * day },
+    { id: 4, media_type: "tv", season: 2, episode: 12, watchedAt: now - 4 * day },
+    { id: 5, media_type: "tv", season: 1, episode: 2, watchedAt: now - 40 * day },
+    { id: 6, media_type: "tv", season: 1, episode: 2, watchedAt: now - 5 * day },
+  ];
+  const watched = { tv_1_s2e7: true, tv_2_s1e10: true, tv_3_s1e6: true, tv_4_s2e12: true, tv_5_s1e2: true, tv_6_s1e2: true };
+  const items = upNextEpisodes({ history, watched, progress: {}, dismissed: { tv_6: now }, latest, now });
+  assert.deepEqual(items.map((i) => [i.id, i._pk, i.episodeName ?? null]), [
+    [1, "tv_1_s2e8", "Newest"], // same season; it's the latest, so its name is known
+    [2, "tv_2_s2e1", null], // last of season 1 -> season 2 episode 1
+  ]);
+  // 3 caught up; 4 crosses a season without lengths (own numbering); 5 older than 30 days; 6 removed
+  assert.equal(items[0].upNext, true);
+  assert.equal(items[0].watchedAt, now - 1 * day);
+
+  // A newest episode only opened (0%) doesn't hide the finished one before it
+  const opened = upNextEpisodes({
+    history: [{ id: 1, media_type: "tv", season: 2, episode: 8, watchedAt: now }, history[0]],
+    watched, progress: { tv_1_s2e8: 0 }, latest, now,
+  });
+  assert.deepEqual(opened.map((i) => i._pk), ["tv_1_s2e8"]);
+  // Started (not finished) newest episode: that's a Continue Watching card, no up next
+  assert.deepEqual(upNextEpisodes({
+    history: [{ id: 1, media_type: "tv", season: 2, episode: 8, watchedAt: now }, history[0]],
+    watched, progress: { tv_1_s2e8: 40 }, latest, now,
+  }), []);
+  // Next episode already watched (out of order): no card
+  assert.deepEqual(upNextEpisodes({ history: [history[0]], watched: { ...watched, tv_1_s2e8: true }, latest, now }), []);
+
+  assert.deepEqual(episodeAfter({ season: 1, episode: 3 }, { season: 1, episode: 5 }), { season: 1, episode: 4 });
+  assert.equal(episodeAfter({ season: 1, episode: 5 }, { season: 1, episode: 5 }), null);
+  assert.deepEqual(episodeAfter({ season: 1, episode: 9 }, { season: 3, episode: 1, seasonCounts: { 1: 9, 3: 8 } }), { season: 3, episode: 1 });
+});
