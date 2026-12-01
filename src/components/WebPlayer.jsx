@@ -361,6 +361,8 @@ function Player({
   }
   function changeVolume(value) {
     const video = videoRef.current;
+    // Choosing a volume is the user's own choice: no longer "auto-muted"
+    setAutoMuted(false);
     video.volume = Math.max(0, Math.min(1, value));
     video.muted = video.volume === 0;
     setVolume(video.volume);
@@ -372,6 +374,28 @@ function Player({
     video.muted = !video.muted;
     if (!video.muted && video.volume === 0) changeVolume(0.5);
     setMuted(video.muted);
+  }
+  // The browser refused autoplay with sound (e.g. the next episode started in
+  // picture-in-picture, where nothing had been clicked yet), so it plays
+  // muted. Any real click on the player is a user gesture: use it to unmute.
+  // It only unmutes; playing and pausing stay with whatever was clicked:
+  // - controls do their own job (the mute buttons and volume slider, marked
+  //   data-mute-toggle, handle sound themselves);
+  // - a click on a playing picture doesn't also pause it; on a paused one,
+  //   or with the Options panel open, the picture click works as usual.
+  function unmuteOnClick(event) {
+    const video = videoRef.current;
+    if (!autoMuted || !video?.muted) return;
+    // Programmatic clicks (gamepad A/B) aren't a gesture: unmuting then would
+    // make the browser pause the video instead
+    if (!event.nativeEvent?.isTrusted) return;
+    if (event.target.closest?.("[data-mute-toggle]")) return;
+    toggleMute();
+    if (event.target === video && !video.paused && !panel) {
+      event.preventDefault();
+      event.stopPropagation();
+      showControls();
+    }
   }
   function setLevel(level) {
     const player = dash.current;
@@ -539,7 +563,7 @@ function Player({
     <section ref={container} className="web-player" tabIndex={0} data-web-player
       data-floating={pictureInPicture.floating}
       data-idle={!visible} aria-label={title} style={accent ? { "--wp-accent": accent } : undefined}
-      onKeyDown={handleKey} onPointerMove={showControls}
+      onKeyDown={handleKey} onPointerMove={showControls} onClickCapture={unmuteOnClick}
       onPointerDown={(event) => { pointerType.current = event.pointerType; }}>
       <video ref={videoRef} playsInline preload="metadata" onClick={handleVideoClick}
         onTimeUpdate={() => setAt(videoRef.current.currentTime)} onDurationChange={() => {
@@ -567,7 +591,7 @@ function Player({
           {t(skipSegment.kind === "intro" ? "player.skipIntro" : "player.skipEnding")}
         </button>
       )}
-      {autoMuted && muted && <button className="web-player-unmute" onClick={toggleMute}>
+      {autoMuted && muted && <button className="web-player-unmute" data-mute-toggle onClick={toggleMute}>
         <MutedIcon /><span>Tap to unmute</span>
       </button>}
       {!started && paused && !panel && <button className="web-player-bigplay" onClick={togglePlay} aria-label="Play">
@@ -596,10 +620,10 @@ function Player({
             <button className="web-player-icon" onClick={() => seek(-10)} aria-label="Back 10 seconds" title="Back 10 seconds"><SeekBackIcon /></button>
             <button className="web-player-icon" onClick={() => seek(10)} aria-label="Forward 10 seconds" title="Forward 10 seconds"><SeekForwardIcon /></button>
             <div className="web-player-volume">
-              <button className="web-player-icon" onClick={toggleMute} aria-label={muteLabel} title={muteLabel}>
+              <button className="web-player-icon" data-mute-toggle onClick={toggleMute} aria-label={muteLabel} title={muteLabel}>
                 {muted ? <MutedIcon /> : <VolumeIcon />}
               </button>
-              <input type="range" aria-label="Volume" tabIndex={-1} min="0" max="1" step="0.05"
+              <input type="range" aria-label="Volume" data-mute-toggle tabIndex={-1} min="0" max="1" step="0.05"
                 value={muted ? 0 : volume} onChange={(event) => changeVolume(Number(event.target.value))} />
             </div>
           </div>
