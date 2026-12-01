@@ -221,7 +221,8 @@ test("an episode that was only opened doesn't hide an older half-watched one", (
     { id: 6, media_type: "tv", season: 2, episode: 1 },
     { id: 6, media_type: "tv", season: 1, episode: 9 },
   ];
-  const progress = { tv_5_s1e6: 1, tv_5_s1e5: 50, tv_6_s1e9: 70 };
+  // Only opened: closed before 1% was saved
+  const progress = { tv_5_s1e6: 0, tv_5_s1e5: 50, tv_6_s1e9: 70 };
   assert.deepEqual(
     getContinueWatching(history, progress, {}).map((item) => item._pk),
     ["tv_5_s1e5", "tv_6_s1e9"],
@@ -385,7 +386,7 @@ test("nextEpisodeToWatch: resumes, moves on, starts, or reports caught up", asyn
   assert.equal(nextEpisodeToWatch(7, seasons, {}, { tv_7_s2e8: true }), null);
   // Only opened (below the started threshold), specials and other shows are ignored
   assert.deepEqual(
-    nextEpisodeToWatch(7, seasons, { tv_7_s1e9: 1, tv_8_s2e5: 100 }, { tv_7_s0e2: true }),
+    nextEpisodeToWatch(7, seasons, { tv_7_s1e9: 0, tv_8_s2e5: 100 }, { tv_7_s0e2: true }),
     { season: 1, episode: 1, reason: "start" },
   );
   // Season 10 sorts after season 9, not after season 1
@@ -493,4 +494,20 @@ test("up next: the episode after a finished one, when it has aired", async () =>
   assert.deepEqual(episodeAfter({ season: 1, episode: 3 }, { season: 1, episode: 5 }), { season: 1, episode: 4 });
   assert.equal(episodeAfter({ season: 1, episode: 5 }, { season: 1, episode: 5 }), null);
   assert.deepEqual(episodeAfter({ season: 1, episode: 9 }, { season: 3, episode: 1, seasonCounts: { 1: 9, 3: 8 } }), { season: 3, episode: 1 });
+});
+
+test("getContinueWatching: a short watch counts, a title only opened doesn't", async () => {
+  const { getContinueWatching } = await import("../src/utils/continueWatching.js");
+  const history = [
+    { id: 1, media_type: "tv", season: 2, episode: 8, watchedAt: 30 }, // new episode, watched under a minute
+    { id: 1, media_type: "tv", season: 2, episode: 7, watchedAt: 20 },
+    { id: 2, media_type: "tv", season: 1, episode: 5, watchedAt: 15 }, // only opened (0%)
+    { id: 2, media_type: "tv", season: 1, episode: 4, watchedAt: 10 }, // half watched
+  ];
+  const progress = { tv_1_s2e8: 2, tv_1_s2e7: 100, tv_2_s1e5: 0, tv_2_s1e4: 50 };
+  assert.deepEqual(
+    getContinueWatching(history, progress, { tv_1_s2e7: true }).map((item) => item._pk),
+    // 2% (about 30-60 s) now counts; a 0% open falls back to the show's half-watched episode
+    ["tv_1_s2e8", "tv_2_s1e4"],
+  );
 });
