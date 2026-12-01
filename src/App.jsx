@@ -1187,6 +1187,7 @@ export default function App() {
                 progress={progress}
                 inProgress={inProgress}
                 onRemoveContinue={removeFromContinue}
+                continueDismissed={continueDismissed}
                 offline={offline}
                 onRetry={retryHome}
                 watched={watchedView}

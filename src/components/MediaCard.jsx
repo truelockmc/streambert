@@ -187,7 +187,7 @@ const MediaCard = memo(function MediaCard({
           </div>
           <div className="card-year">
             {isTV && item.season != null && item.episode != null
-              ? `S${item.season}E${item.episode}${item.episodeName ? ` · ${item.episodeName}` : ""}`
+              ? `${item.upNext ? `${t("mediaCard.upNext")} · ` : ""}S${item.season}E${item.episode}${item.episodeName ? ` · ${item.episodeName}` : ""}`
               : `${year} · ${isTV ? t("common.series") : t("common.movie")}`}
           </div>
           {item.daysSinceAired != null && (

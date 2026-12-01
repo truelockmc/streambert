@@ -114,3 +114,7 @@ export function nextEpisodeToWatch(showId, seasons, progress = {}, watched = {})
 export function isEarlierEpisode(a, b) {
   return a.season < b.season || (a.season === b.season && a.episode < b.episode);
 }
+
+// Whether an entry was really started (not only opened), the same rule
+// Continue Watching uses.
+export const wasStarted = (percent) => percent > STARTED_PERCENT;
