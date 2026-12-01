@@ -17,6 +17,10 @@ import {
 } from "./Icons";
 import "../styles/webPlayer.css";
 
+// The "Next episode" prompt shows this many seconds before the end (or from
+// the credits, when their start is known).
+const NEXT_PROMPT_SECONDS = 60;
+
 const FOCUSABLE = 'button:not(:disabled), a[href], input:not([tabindex="-1"])';
 const DIRECTIONS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
 const BACK_KEYS = ["Escape", "Backspace", "GoBack", "BrowserBack"];
@@ -156,6 +160,17 @@ function Player({
   const hasSkipMedia = Boolean(tmdbId || malId);
   const lookupDuration = Math.round(duration);
   const skipSegment = activeSkipSegment(skipSegments, at, duration);
+  // "Next episode" on screen near the end (credits, or the last minute), so a
+  // TV remote can go on without pausing to reach the control bar
+  const remaining = duration - at;
+  const nextPrompt = !!onNext && started && duration > 0 && remaining > 0.5 && !overlay && !panel &&
+    (remaining <= NEXT_PROMPT_SECONDS || hasReachedCredits(skipSegments, at, duration));
+  const nextButton = useRef(null);
+  const attachNextButton = useCallback((button) => {
+    const previous = nextButton.current;
+    if (!button && previous && previous.ownerDocument.activeElement === previous) container.current?.focus();
+    nextButton.current = button;
+  }, []);
   const attachSkipButton = useCallback((button) => {
     const previous = skipButton.current;
     if (!button && previous && previous.ownerDocument.activeElement === previous) container.current?.focus();
@@ -331,6 +346,17 @@ function Player({
       video.load();
     };
   }, [src, kind, streamId]);
+
+  // TV remote mode: when the next-episode prompt appears while the video has
+  // focus, move focus to it so OK plays the next episode (Back returns to the
+  // video, where OK pauses and Left/Right seek). Not with a mouse/keyboard:
+  // Space should keep pausing.
+  const promptShown = nextPrompt && !hint;
+  useEffect(() => {
+    if (!promptShown || !document.body.classList.contains("tv-remote")) return;
+    const doc = container.current?.ownerDocument;
+    if (doc?.activeElement === container.current) nextButton.current?.focus();
+  }, [promptShown]);
 
   // Opening the panel or a submenu moves focus into it.
   useEffect(() => {
@@ -510,7 +536,7 @@ function Player({
       if (mapped.action === "playPause") togglePlay();
       if (mapped.action === "seekBack") seek(-10);
       if (mapped.action === "seekForward") seek(10);
-      if (mapped.action === "showControls") (skipButton.current || playButton.current)?.focus();
+      if (mapped.action === "showControls") (skipButton.current || nextButton.current || playButton.current)?.focus();
       if (mapped.action === "exit") onClose();
       if (mapped.action === "hintExit") showHint("Press ↓ again to exit", 1900);
       return;
@@ -586,9 +612,15 @@ function Player({
         style={{ bottom: captionBottom, fontSize: captionSize }}><span>{caption}</span></div>}
       {overlay}
       {hint && <div className="web-player-hint" role="status">{hint}</div>}
-      {skipMode === "manual" && skipSegment && !overlay && !hint && !panel && (
+      {skipMode === "manual" && skipSegment && !overlay && !hint && !panel &&
+        !(nextPrompt && skipSegment.kind !== "intro") && (
         <button ref={attachSkipButton} className="btn btn-secondary web-player-skip" onClick={skipCurrentSegment}>
           {t(skipSegment.kind === "intro" ? "player.skipIntro" : "player.skipEnding")}
+        </button>
+      )}
+      {nextPrompt && !hint && (
+        <button ref={attachNextButton} className="btn btn-primary web-player-skip web-player-next-prompt" onClick={onNext}>
+          <NextEpisodeIcon /><span>Next episode</span>
         </button>
       )}
       {autoMuted && muted && <button className="web-player-unmute" data-mute-toggle onClick={toggleMute}>
