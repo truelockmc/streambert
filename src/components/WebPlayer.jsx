@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { dashLevels } from "../web/dashLevels";
 import { mapPlayerKey } from "../web/playerKeys";
@@ -17,9 +17,15 @@ import {
 } from "./Icons";
 import "../styles/webPlayer.css";
 
-// The "Next episode" prompt shows this many seconds before the end (or from
-// the credits, when their start is known).
+// The "Next episode" prompt shows this many seconds before the end (at most a
+// tenth of the episode, so short episodes aren't mostly prompt), and from the
+// credits when their start is known. In TV remote mode it takes the focus in
+// the final window only, not at the start of the credits.
 const NEXT_PROMPT_SECONDS = 60;
+const NEXT_PROMPT_SHARE = 0.1;
+export function nextPromptWindow(duration) {
+  return Math.min(NEXT_PROMPT_SECONDS, duration * NEXT_PROMPT_SHARE);
+}
 
 const FOCUSABLE = 'button:not(:disabled), a[href], input:not([tabindex="-1"])';
 const DIRECTIONS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
@@ -163,12 +169,25 @@ function Player({
   // "Next episode" on screen near the end (credits, or the last minute), so a
   // TV remote can go on without pausing to reach the control bar
   const remaining = duration - at;
-  const nextPrompt = !!onNext && started && duration > 0 && remaining > 0.5 && !overlay && !panel &&
-    (remaining <= NEXT_PROMPT_SECONDS || hasReachedCredits(skipSegments, at, duration));
+  // In the final window (and the remote may take focus there), or during credits
+  const inNextWindow = duration > 0 && remaining <= nextPromptWindow(duration);
+  // Shown until the autoplay countdown takes over (or the user acts), also at
+  // the very end: with autoplay off, a stream ending just short of its length
+  // must not drop focus to the video, where OK would replay from the start
+  const nextPrompt = !!onNext && started && duration > 0 && !overlay && !panel &&
+    (inNextWindow || hasReachedCredits(skipSegments, at, duration));
   const nextButton = useRef(null);
   const attachNextButton = useCallback((button) => {
     const previous = nextButton.current;
-    if (!button && previous && previous.ownerDocument.activeElement === previous) container.current?.focus();
+    if (!button && previous && previous.ownerDocument.activeElement === previous) {
+      container.current?.focus();
+      // Replaced by the autoplay countdown: its first button gets the focus
+      // (after this commit, once the countdown is in the page)
+      setTimeout(() => {
+        const countdown = container.current?.querySelector(".web-player-next:not(.web-player-loading-next) button");
+        if (countdown && container.current.ownerDocument.activeElement === container.current) countdown.focus();
+      }, 0);
+    }
     nextButton.current = button;
   }, []);
   const attachSkipButton = useCallback((button) => {
@@ -351,12 +370,20 @@ function Player({
   // focus, move focus to it so OK plays the next episode (Back returns to the
   // video, where OK pauses and Left/Right seek). Not with a mouse/keyboard:
   // Space should keep pausing.
-  const promptShown = nextPrompt && !hint;
+  // Once per appearance: after Back to the video it stays there, even when a
+  // hint hides and re-shows the prompt.
+  const promptFocused = useRef(false);
+  const takeFocus = nextPrompt && inNextWindow && !hint;
   useEffect(() => {
-    if (!promptShown || !document.body.classList.contains("tv-remote")) return;
+    if (!nextPrompt) promptFocused.current = false;
+  }, [nextPrompt]);
+  useEffect(() => {
+    if (!takeFocus || promptFocused.current || !document.body.classList.contains("tv-remote")) return;
     const doc = container.current?.ownerDocument;
-    if (doc?.activeElement === container.current) nextButton.current?.focus();
-  }, [promptShown]);
+    if (doc?.activeElement !== container.current) return;
+    promptFocused.current = true;
+    nextButton.current?.focus();
+  }, [takeFocus]);
 
   // Opening the panel or a submenu moves focus into it.
   useEffect(() => {
@@ -536,7 +563,7 @@ function Player({
       if (mapped.action === "playPause") togglePlay();
       if (mapped.action === "seekBack") seek(-10);
       if (mapped.action === "seekForward") seek(10);
-      if (mapped.action === "showControls") (skipButton.current || nextButton.current || playButton.current)?.focus();
+      if (mapped.action === "showControls") (skipButton.current || playButton.current)?.focus();
       if (mapped.action === "exit") onClose();
       if (mapped.action === "hintExit") showHint("Press ↓ again to exit", 1900);
       return;
@@ -547,6 +574,8 @@ function Player({
       event.preventDefault();
       event.stopPropagation();
       if (inPanel) panelBack();
+      // The prompt took focus by itself: Back means "keep watching", never close
+      else if (target === nextButton.current) container.current.focus();
       else if (isAndroidApp()) onClose();
       else container.current.focus();
       return;
@@ -560,6 +589,10 @@ function Player({
       return;
     }
     const scope = inPanel ? panelRef.current : container.current;
+    // Show the control bar now, not on the next render: focus() does nothing
+    // on a control that is still hidden (e.g. coming from the "Next episode"
+    // prompt, which shows while the bar is hidden)
+    flushSync(() => setControls(true));
     const candidates = [...scope.querySelectorAll(FOCUSABLE)]
       .filter((element) => inPanel || !panelRef.current?.contains(element));
     const next = nextControl(target, candidates, direction);
@@ -575,6 +608,12 @@ function Player({
     if (!revealOnly) togglePlay();
   }
 
+  // "Skip ending" stays unless the ending runs to the end of the episode
+  // (then "Next episode" does the same). If it ends earlier, e.g. before a
+  // preview, both show, stacked.
+  const endingRunsOut = skipSegment && skipSegment.kind !== "intro" && duration - skipSegment.endTime <= 1;
+  const showSkip = skipMode === "manual" && !!skipSegment && !overlay && !hint && !panel &&
+    !(nextPrompt && endingRunsOut);
   const visible = controls || paused || !!panel;
   // Subtitles sit near the bottom of the picture, above the controls while they show.
   const captionBottom = Math.max(picture.gap + picture.height * 0.06,
@@ -612,15 +651,15 @@ function Player({
         style={{ bottom: captionBottom, fontSize: captionSize }}><span>{caption}</span></div>}
       {overlay}
       {hint && <div className="web-player-hint" role="status">{hint}</div>}
-      {skipMode === "manual" && skipSegment && !overlay && !hint && !panel &&
-        !(nextPrompt && skipSegment.kind !== "intro") && (
+      {showSkip && (
         <button ref={attachSkipButton} className="btn btn-secondary web-player-skip" onClick={skipCurrentSegment}>
           {t(skipSegment.kind === "intro" ? "player.skipIntro" : "player.skipEnding")}
         </button>
       )}
       {nextPrompt && !hint && (
-        <button ref={attachNextButton} className="btn btn-primary web-player-skip web-player-next-prompt" onClick={onNext}>
-          <NextEpisodeIcon /><span>Next episode</span>
+        <button ref={attachNextButton} onClick={onNext}
+          className={`btn btn-primary web-player-skip web-player-next-prompt${showSkip ? " web-player-next-prompt--below" : ""}`}>
+          <NextEpisodeIcon /><span>{t("player.nextEpisode")}</span>
         </button>
       )}
       {autoMuted && muted && <button className="web-player-unmute" data-mute-toggle onClick={toggleMute}>
@@ -660,8 +699,9 @@ function Player({
             </div>
           </div>
           <div className="web-player-actions">
-            {onNext && <button className="web-player-pill" onClick={onNext} aria-label="Next episode" title="Next episode">
-              <NextEpisodeIcon /><span>Next episode</span>
+            {onNext && <button className="web-player-pill" onClick={onNext}
+              aria-label={t("player.nextEpisode")} title={t("player.nextEpisode")}>
+              <NextEpisodeIcon /><span>{t("player.nextEpisode")}</span>
             </button>}
             {tracks.length > 0 && <button className="web-player-icon" onClick={toggleSubtitles}
               aria-label="Closed captions" aria-pressed={!!selected} title="Closed captions">
