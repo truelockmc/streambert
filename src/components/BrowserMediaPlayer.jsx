@@ -76,6 +76,7 @@ export default function BrowserMediaPlayer({
   const active = waitingForAnime ? undefined : selected ?? choices[0];
   const source = active?.id;
   const [attempt, setAttempt] = useState(0);
+  const retryPending = useRef(false);
   const [showSources, setShowSources] = useState(false);
   const [status, setStatus] = useState({ mode: "loading" });
   const [customTracks, setCustomTracks] = useState([]);
@@ -103,6 +104,8 @@ export default function BrowserMediaPlayer({
   }, [status.mode, source]);
 
   useEffect(() => {
+    const refresh = retryPending.current;
+    retryPending.current = false;
     const controller = new AbortController();
     const requestId = String(++requestNumber);
     const clientId = getClientId();
@@ -133,6 +136,7 @@ export default function BrowserMediaPlayer({
         Object.assign(payload, { id, season, episode });
       }
       if (controller.signal.aborted) return;
+      if (refresh && !hianime) payload.refresh = true;
       const stream = await apiRequest(hianime ? "/api/play/hianime" : "/api/play/resolve", payload, { signal: controller.signal });
       if (controller.signal.aborted) return;
       onResolved?.(stream.src);
@@ -158,6 +162,7 @@ export default function BrowserMediaPlayer({
   }
   function retry() {
     progressStart.current = savedPosition();
+    retryPending.current = true;
     setAttempt((number) => number + 1);
   }
 

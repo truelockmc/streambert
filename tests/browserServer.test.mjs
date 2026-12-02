@@ -233,6 +233,26 @@ test("resolver holds the concurrency limit and frees a timed-out slot", async ()
   resolver.close();
 });
 
+test("an older capture cannot replace the result of a newer retry", async (t) => {
+  const captures = [];
+  const resolver = createResolver({
+    maxPages: 2,
+    openPage: () => new Promise((resolve) => captures.push(resolve)),
+  });
+  t.after(() => resolver.close());
+  const input = { url: "https://provider.example/tv/1/1/1" };
+  const first = resolver.resolve(input);
+  const retry = resolver.resolve(input, { refresh: true });
+  const older = { url: "https://media.example/old.m3u8" };
+  const newer = { url: "https://media.example/new.m3u8" };
+
+  captures[1](newer);
+  assert.equal(await retry, newer);
+  captures[0](older);
+  assert.equal(await first, older);
+  assert.equal(await resolver.resolve(input), newer);
+});
+
 test("web bridge covers preload methods and remotes double Down to exit", () => {
   const shim = {};
   installWebBridge({}, { window: shim, EventSource: class {} });

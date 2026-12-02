@@ -146,6 +146,23 @@ async function run() {
     assert.equal(await evaluate(phone, () => [...document.querySelectorAll(".sidebar-btn")].some((button) => button.textContent.trim() === "Downloads")), false);
     assert.equal(await evaluate(phone, () => !!document.querySelector("#settings-panel-library #settings-tab-sources")), false);
 
+    await click(phone, "Appearance", ".settings-tab");
+    for (const [index, direction, edge] of [[1, 0, 0], [-2, 1, -1]]) {
+      const label = await evaluate(phone, (index, direction) => {
+        const row = [...document.querySelectorAll(".home-layout-move")].at(index);
+        const arrow = row.children[direction];
+        arrow.focus();
+        arrow.click();
+        return row.children[1 - direction].getAttribute("aria-label");
+      }, index, direction);
+      await until("focus follows the moved category", () => evaluate(phone, (label, direction, edge) => {
+        const row = [...document.querySelectorAll(".home-layout-move")].at(edge);
+        return row.children[direction].disabled &&
+          document.activeElement === row.children[1 - direction] &&
+          document.activeElement.getAttribute("aria-label") === label;
+      }, label, direction, edge));
+    }
+
     const switchProfile = async (wc) => {
       await until("profile menu", () => evaluate(wc, () => {
         const button = document.querySelector(".profile-sidebar-button");

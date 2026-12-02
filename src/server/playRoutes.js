@@ -130,6 +130,7 @@ function createPlayHandler({ resolver, streams, auth, registry, hub, hiAnimeUser
             url: pageUrl, cleanUa: source.cleanUserAgent, clickFirst: source.clickFirst,
           }, {
             clientId: jobId,
+            refresh: body.refresh === true,
             onQueue: (position) => hub.sendTo(clientId, "play-queue", { position, requestId: body.requestId }),
           });
           if (media.kind === "dash") {

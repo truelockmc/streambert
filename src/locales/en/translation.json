@@ -296,7 +296,7 @@
     },
     "homeLayout": {
       "title": "Home Page Layout",
-      "description": "Choose which rows appear on the Home page and drag to reorder them. The hero banner is always shown at the top.",
+      "description": "Choose which rows appear on the Home page and use the arrows to reorder them. The hero banner is always shown at the top.",
       "rowStyle": "Row display style",
       "carousel": "Carousel",
       "carouselDesc": "Scrollable spotlight with featured poster",
@@ -304,6 +304,8 @@
       "gridDesc": "Compact grid of all items",
       "hideRow": "Hide row",
       "showRow": "Show row",
+      "moveUp": "Move {{row}} up",
+      "moveDown": "Move {{row}} down",
       "save": "Save Layout"
     },
     "backup": {
