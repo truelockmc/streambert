@@ -496,6 +496,7 @@ export default function TrendingCarousel({
   }, [goNext, resetInterval]);
   const handleDot = useCallback(
     (i) => {
+      if (i === activeRef.current) return;
       go(i);
       resetInterval();
     },
@@ -621,6 +622,7 @@ export default function TrendingCarousel({
             key={`dot-${i}`}
             className={`carousel-dot${active === i ? " carousel-dot--active" : ""}`}
             onClick={() => handleDot(i)}
+            aria-current={active === i ? "true" : undefined}
             aria-label={`Go to ${i + 1}`}
           />
         ))}

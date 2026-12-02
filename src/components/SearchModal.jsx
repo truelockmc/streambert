@@ -90,15 +90,17 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
   const setFilter = useCallback((key, value) => {
     setFilters((prev) => {
       const next = updateFilters(prev, key, value);
+      if (next === prev) return prev;
       // Store only what's complete (a half-typed year would be dropped anyway)
       storage.set(FILTERS_KEY, normalizeFilters(next));
       return next;
     });
   }, []);
   const resetFilters = useCallback(() => {
+    if (Object.keys(DEFAULT_FILTERS).every((key) => filters[key] === DEFAULT_FILTERS[key])) return;
     setFilters(DEFAULT_FILTERS);
     storage.set(FILTERS_KEY, DEFAULT_FILTERS);
-  }, []);
+  }, [filters]);
 
   // Genres for the chosen type, in the UI language (loaded once the panel opens)
   useEffect(() => {
@@ -220,6 +222,7 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
   }, []);
 
   const handleSelect = (r) => {
+    if (onSelect(r) === false) return;
     const trimmed = query.trim();
     if (trimmed) {
       const next = [trimmed, ...history.filter((h) => h !== trimmed)].slice(
@@ -229,7 +232,6 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
       saveHistory(next);
       setHistory(next);
     }
-    onSelect(r);
     onClose();
   };
 

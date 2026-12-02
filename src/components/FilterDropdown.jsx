@@ -26,8 +26,8 @@ export default function FilterDropdown({ label, value, options, onChange }) {
   }, []);
 
   const choose = (option) => {
-    if (option.disabled) return;
-    if (option.value !== value) onChange(option.value);
+    if (option.disabled || option.value === value) return;
+    onChange(option.value);
     close();
   };
 

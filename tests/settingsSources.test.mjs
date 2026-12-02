@@ -147,7 +147,7 @@ test("an explicit flush waits for the latest source save", async () => {
     sent.push(change);
     complete.push(resolve);
   }) });
-  backend.set("settingsTab", "sources");
+  backend.set("watchedThreshold", 30);
   const first = backend.flush();
   backend.set("playerSources", [vidfast]);
   const second = backend.flush();

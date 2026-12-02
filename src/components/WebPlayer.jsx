@@ -490,6 +490,7 @@ function Player({
     }
   }
   function chooseItem(item) {
+    if (item.selected) return;
     item.onSelect?.();
     if (!item.keepOpen && !item.href) closePanel();
   }

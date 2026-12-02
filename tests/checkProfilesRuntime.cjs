@@ -141,8 +141,18 @@ async function run() {
     assert.equal(focusedProfile, "Kid");
     await until("kid app", async () => (await profileId(phone)) === kidId);
     await until("kid settings entry", () => evaluate(phone, () => document.querySelector("button[title=Settings], .sidebar-btn .tooltip") !== null));
+    await click(phone, "Home", ".sidebar-btn");
+    assert.equal(await evaluate(phone, () => Boolean(document.querySelector(".sidebar [data-nav-back]"))), false);
+    await click(phone, "Library & History", ".sidebar-btn");
+    await click(phone, "Library & History", ".sidebar-btn");
+    await click(phone, "Back (Ctrl+Z)", ".sidebar-btn");
+    await until("one Back leaves Library", () => evaluate(phone, () =>
+      document.querySelector(".sidebar-btn[aria-current=page]")?.textContent.trim() === "Home"));
+    assert.equal((await post(phone, "/api/storage", { change: { set: { settingsTab: "appearance" } } })).status, 204);
     await click(phone, "Settings", ".sidebar-btn");
     await until("kids settings", () => evaluate(phone, () => !!document.querySelector("#settings-tab-library")));
+    const selectedSettingsTab = () => evaluate(phone, () => document.querySelector(".settings-tab[aria-selected=true]")?.id);
+    assert.equal(await selectedSettingsTab(), "settings-tab-general");
     const tabs = await evaluate(phone, () => [...document.querySelectorAll(".settings-tab")].map((element) => element.id));
     assert.deepEqual(tabs, ["settings-tab-general", "settings-tab-playback", "settings-tab-appearance", "settings-tab-library"]);
     assert.equal(await evaluate(phone, () => [...document.querySelectorAll(".sidebar-btn")].some((button) => button.textContent.trim() === "Downloads")), false);
@@ -206,6 +216,28 @@ async function run() {
       input.blur();
     });
     await until("same value can be retried", async () => (await settingsStorage(phone)).watchedThreshold === 51);
+
+    await click(phone, "Home", ".sidebar-btn");
+    await until("left Settings", async () => !(await selectedSettingsTab()));
+    await click(phone, "Settings", ".sidebar-btn");
+    await until("Settings reopens on General", async () => (await selectedSettingsTab()) === "settings-tab-general");
+    await click(phone, "Appearance", ".settings-tab");
+    await until("Appearance selected", async () => (await selectedSettingsTab()) === "settings-tab-appearance");
+    await click(phone, "Settings", ".sidebar-btn");
+    await until("Settings button returns to General", async () => (await selectedSettingsTab()) === "settings-tab-general");
+    const scrollPosition = await evaluate(phone, () => {
+      const main = document.querySelector(".main");
+      main.style.height = "220px";
+      main.scrollTop = 60;
+      return main.scrollTop;
+    });
+    assert.ok(scrollPosition > 0);
+    await click(phone, "Settings", ".sidebar-btn");
+    assert.equal(await selectedSettingsTab(), "settings-tab-general");
+    assert.equal(await evaluate(phone, () => document.querySelector(".main").scrollTop), scrollPosition);
+    await evaluate(phone, () => { document.querySelector(".main").style.height = ""; });
+    await click(phone, "Back (Ctrl+Z)", ".sidebar-btn");
+    await until("Back leaves Settings without duplicate entries", async () => !(await selectedSettingsTab()));
 
     const switchProfile = async (wc) => {
       await until("profile menu", () => evaluate(wc, () => {
@@ -286,6 +318,40 @@ async function run() {
     const list = (wc) => evaluate(wc, () => window.electron.getDownloads());
     assert.deepEqual((await list(main)).map(({ name }) => name).sort(), ["Adult sample", "Main sample"]);
     assert.deepEqual((await list(phone)).map(({ name }) => name), ["Adult sample"]);
+    await until("open download subtitles", () => evaluate(phone, () => {
+      const badge = document.querySelector('[title="No subtitles: click to download"]');
+      if (!badge) return false;
+      badge.click();
+      return true;
+    }));
+    await click(phone, "Open Settings → Subtitles");
+    await until("Subtitles shortcut opens Playback", async () => (await selectedSettingsTab()) === "settings-tab-playback");
+    await evaluate(phone, () => document.querySelector('#settings-panel-playback button[aria-expanded="false"]').click());
+    await until("settings dropdown opened", () => evaluate(phone, () => Boolean(document.querySelector("[data-gamepad-popover]"))));
+    await evaluate(phone, () => {
+      const trigger = document.querySelector('[data-gamepad-popover] [data-gamepad-close]');
+      const current = [...trigger.parentElement.querySelectorAll("button")].find((button) =>
+        button !== trigger && button.textContent.trim() === trigger.textContent.trim());
+      current.focus();
+      current.click();
+    });
+    assert.equal(await evaluate(phone, () => {
+      const trigger = document.querySelector('[data-gamepad-popover] [data-gamepad-close]');
+      if (!trigger) return false;
+      document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      return document.activeElement === trigger;
+    }), true);
+    await until("Back closes the dropdown without leaving Settings", async () =>
+      (await selectedSettingsTab()) === "settings-tab-playback" &&
+      await evaluate(phone, () => !document.querySelector("[data-gamepad-popover]")));
+    await click(phone, "Settings", ".sidebar-btn");
+    await until("reset to General", async () => (await selectedSettingsTab()) === "settings-tab-general");
+    await click(phone, "Home", ".sidebar-btn");
+    await click(phone, "Back (Ctrl+Z)", ".sidebar-btn");
+    await until("Back restores General after the shortcut was cleared", async () =>
+      (await selectedSettingsTab()) === "settings-tab-general");
+    await click(phone, "Downloads", ".sidebar-btn");
+
     const play = (wc, name) => until(name + " play", () => evaluate(wc, (title) => {
       const card = [...document.querySelectorAll(".dl-card")].find((item) => item.textContent.includes(title));
       const button = card?.querySelector('button[title="Watch"]');

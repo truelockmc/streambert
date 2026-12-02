@@ -103,6 +103,7 @@ function SideBtn({ active, onClick, icon, label, badge, navBack }) {
   return (
     <button
       className={`sidebar-btn ${active ? "active" : ""}`}
+      aria-current={active ? "page" : undefined}
       onClick={onClick}
       data-nav-back={navBack ? "" : undefined}
       style={{ position: "relative" }}

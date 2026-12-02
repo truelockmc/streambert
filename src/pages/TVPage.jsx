@@ -2521,8 +2521,8 @@ export default function TVPage({
                               : "")
                           }
                           onClick={() => {
-                            setShowSourceMenu(false);
                             if (src.id === playerSource) return;
+                            setShowSourceMenu(false);
                             // Manual selection wins over auto-failover
                             if (selectedEp) {
                               clearFailoverSource(

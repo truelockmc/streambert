@@ -1,5 +1,5 @@
 import { hasCapability, isWebBuild } from "../utils/capabilities";
-import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { useState, useEffect, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import { useTranslation, Trans } from "react-i18next";
 import { UI_LANGUAGES, resolveLanguage } from "../i18n";
 import { getGamepadFocus, setGamepadFocus } from "../utils/gamepadSpatialNav";
@@ -75,6 +75,7 @@ function SettingsSaveStatus({ status, labelKey = "settings.common.savedCheck" })
 function SettingsSelect({ value, onChange, options, style, label, invalid }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
+  const triggerRef = useRef(null);
   const selectedLabel =
     options.find((o) => String(o.value) === String(value))?.label ?? value;
 
@@ -86,18 +87,37 @@ function SettingsSelect({ value, onChange, options, style, label, invalid }) {
     return () => document.removeEventListener("mousedown", handler);
   }, []);
 
+  function close() {
+    setOpen(false);
+    const trigger = triggerRef.current;
+    if (ref.current?.contains(getGamepadFocus())) setGamepadFocus(trigger, { scroll: false });
+    else trigger?.focus({ preventScroll: true });
+  }
+
   return (
     <div
       ref={ref}
+      data-gamepad-popover={open ? "" : undefined}
+      onBlur={(event) => {
+        if (open && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (!open || event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }}
       style={{ position: "relative", display: "inline-block", ...style }}
     >
       {/* Trigger button */}
       <button
+        ref={triggerRef}
         type="button"
         aria-label={label ? label + ", " + selectedLabel : undefined}
         aria-expanded={open}
         aria-invalid={invalid}
-        onClick={() => setOpen((o) => !o)}
+        data-gamepad-close={open ? "" : undefined}
+        onClick={() => open ? close() : setOpen(true)}
         style={{
           display: "flex",
           alignItems: "center",
@@ -170,8 +190,9 @@ function SettingsSelect({ value, onChange, options, style, label, invalid }) {
                 type="button"
                 key={o.value}
                 onClick={() => {
+                  if (active) return;
                   onChange(o.value);
-                  setOpen(false);
+                  close();
                 }}
                 style={{
                   width: "100%",
@@ -579,6 +600,7 @@ function VersionSection() {
   };
 
   const changeSource = (src) => {
+    if (src === updateSource) return;
     setUpdateSource(src);
     storage.set(STORAGE_KEYS.UPDATE_SOURCE, src);
     setResult(null);
@@ -1327,6 +1349,7 @@ function AppearanceSection() {
   const [saved, setSaved] = useState(false);
 
   const handleThemeSelect = (id) => {
+    if (id === theme) return;
     setTheme(id);
     if (id !== "custom") {
       applyTheme(id);
@@ -1337,6 +1360,7 @@ function AppearanceSection() {
   };
 
   const handleCustomVarChange = (prop, value) => {
+    if (customVars[prop] === value) return;
     const next = { ...customVars, [prop]: value };
     setCustomVars(next);
     applyTheme("custom", next);
@@ -1583,6 +1607,7 @@ function AppearanceSection() {
             <button
               key={p.id}
               onClick={() => {
+                if (p.id === accent) return;
                 setAccent(p.id);
                 applyAccentColor(p.id);
               }}
@@ -3420,6 +3445,8 @@ export default function SettingsPage({
   apiKey,
   onChangeApiKey,
   initialSection,
+  openGeneralRef,
+  onClearSection,
 }) {
   const { t } = useTranslation();
   const kids = isKidsProfile();
@@ -3452,15 +3479,18 @@ export default function SettingsPage({
 
   // ── Section refs for navigation ────────────────────────────────────────────
   const [tab, setTab] = useState(() => {
-    const requested = tabForSection(initialSection) ?? storage.get(STORAGE_KEYS.SETTINGS_TAB);
+    const requested = tabForSection(initialSection);
     return tabs.some(({ id }) => id === requested) ? requested : "general";
   });
   const selectTab = (id) => {
-    if (!tabs.some((tab) => tab.id === id)) return;
+    if (id === tab || !tabs.some((tab) => tab.id === id)) return;
     const active = document.activeElement;
-    if (id !== tab && active?.closest("[data-settings-tab]")) active.blur();
+    if (active?.closest("[data-settings-tab]")) active.blur();
     setTab(id);
-    storage.set(STORAGE_KEYS.SETTINGS_TAB, id);
+  };
+  const selectTabFromBar = (id) => {
+    selectTab(id);
+    if (id === "general") onClearSection();
   };
   const [sourceRevision, setSourceRevision] = useState(0);
   const secSources = useRef(null);
@@ -3493,12 +3523,26 @@ export default function SettingsPage({
 
   // Ref for find-in-page search scope
   const contentRef = useRef(null);
+  const scrollToTop = () => contentRef.current?.closest(".main")?.scrollTo(0, 0);
 
-  // Scroll to initial section if provided (e.g. when navigating from a modal)
+  useImperativeHandle(openGeneralRef, () => () => {
+    if (tab === "general") return;
+    selectTab("general");
+    scrollToTop();
+  });
+
+  useLayoutEffect(() => {
+    if (!initialSection) scrollToTop();
+  }, []);
+
   useEffect(() => {
     if (!initialSection) return;
     const el = sectionRefs[initialSection]?.current;
-    if (!el) return;
+    if (!el) {
+      selectTab("general");
+      scrollToTop();
+      return;
+    }
     selectTab(tabForSection(initialSection));
     // Small delay so layout is complete before scrolling
     const timer = setTimeout(() => {
@@ -3735,14 +3779,14 @@ export default function SettingsPage({
           {tabs.map(({ id }, index) => (
             <button key={id} id={"settings-tab-" + id} type="button" role="tab"
               className="settings-tab" aria-selected={tab === id} aria-controls={"settings-panel-" + id}
-              onClick={() => selectTab(id)}
+              onClick={() => selectTabFromBar(id)}
               onKeyDown={(event) => {
                 if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
                 event.preventDefault();
                 event.stopPropagation();
                 const step = event.key === "ArrowLeft" ? -1 : 1;
                 const next = tabs[(index + step + tabs.length) % tabs.length].id;
-                selectTab(next);
+                selectTabFromBar(next);
                 setGamepadFocus(document.getElementById("settings-tab-" + next));
               }}>
               {t("settings.tabs." + id)}
@@ -4168,6 +4212,7 @@ export default function SettingsPage({
                   <div
                     key={value}
                     onClick={() => {
+                      if (value === introSkipMode) return;
                       setIntroSkipMode(value);
                       storage.set(STORAGE_KEYS.INTRO_SKIP_MODE, value);
                     }}
