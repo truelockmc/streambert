@@ -14,6 +14,7 @@ const require = createRequire(import.meta.url);
 const { classifyResponse, createHiddenPageCapture } = require("../src/server/hiddenPage");
 const { createSourceTester } = require("../src/server/sourceTest");
 const { createPlayHandler } = require("../src/server/playRoutes");
+const { createResolver } = require("../src/server/resolver");
 const find = (id) => DEFAULT_SOURCES.find((source) => source.id === id);
 const vidfast = find("vidfast");
 
@@ -176,16 +177,23 @@ test("source testing replays the first HLS variant, init segment and media segme
   assert.deepEqual(await mp4Tester.test({ ...vidfast, tvUrl: null }), { movie: { status: "works" } });
 });
 
-test("play builds the address from the saved profile and validates draft tests", async () => {
+test("play builds the saved source address, refreshes retries, and validates draft tests", async (t) => {
   let sources = DEFAULT_SOURCES;
   let last;
   let tested;
-  const handle = createPlayHandler({
-    resolver: { resolve: async (input) => {
+  let captures = 0;
+  const resolver = createResolver({
+    maxPages: 1,
+    openPage: async (input) => {
       last = input;
-      return { url: "https://1.1.1.1/test.mp4", kind: "mp4", headers: {} };
-    } },
-    streams: { add: (media) => ({ ...media, id: "a".repeat(32), path: "/s/1/index.mp4" }) },
+      return { url: `https://1.1.1.1/${++captures}.m3u8`, kind: "hls", headers: {} };
+    },
+  });
+  t.after(() => resolver.close());
+  const handle = createPlayHandler({
+    resolver,
+    hub: { sendTo() {} },
+    streams: { add: (media) => ({ ...media, id: "a".repeat(32), path: "/s" + new URL(media.url).pathname }) },
     auth: { signUrl: () => "exp=1&sig=abc" },
     getSources: () => sources,
     tester: { test: async (entry) => { tested = entry; return { movie: { status: "works" } }; } },
@@ -205,6 +213,11 @@ test("play builds the address from the saved profile and validates draft tests",
   assert.equal((await post("/api/play/resolve", movie)).status, 200);
   assert.equal(last.url, "https://vidfast.vc/movie/550?autoPlay=true&poster=true&title=true&pip=hide&sub=en");
   assert.equal(last.cleanUa, true);
+  const episode = { sourceId: "vidfast", mediaType: "tv", id: 1396, season: 1, episode: 2 };
+  assert.match((await post("/api/play/resolve", episode)).body.src, /^\/s\/2\.m3u8\?/);
+  assert.match((await post("/api/play/resolve", { ...episode, refresh: "true" })).body.src, /^\/s\/2\.m3u8\?/);
+  assert.match((await post("/api/play/resolve", { ...episode, refresh: true })).body.src, /^\/s\/3\.m3u8\?/);
+  assert.match((await post("/api/play/resolve", episode)).body.src, /^\/s\/3\.m3u8\?/);
   assert.equal((await post("/api/play/resolve", { ...movie, id: "550?x=yes" })).status, 400);
   assert.equal((await post("/api/play/resolve", { sourceId: "vidnest", mediaType: "anime", anilist: 1, episode: 1, lang: "dub" })).status, 200);
   assert.equal(last.url, "https://vidnest.fun/anime/1/1/dub");

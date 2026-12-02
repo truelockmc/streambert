@@ -4355,6 +4355,15 @@ html[data-win-titlebar][data-maximized] .main {
 .settings-tab[aria-selected="true"] { border-bottom-color: var(--red); }
 .settings-tab:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
 
+.home-layout-move { display: flex; gap: 4px; }
+.home-layout-move .btn {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+}
+.home-layout-move .btn:disabled { opacity: 0.35; cursor: default; }
+
 .source-heading, .source-actions, .source-move { display: flex; align-items: center; gap: 8px; }
 .source-heading { justify-content: space-between; flex-wrap: wrap; }
 .source-test-actions { flex-wrap: wrap; }

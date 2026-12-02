@@ -1,8 +1,8 @@
 import { hasCapability, isWebBuild } from "../utils/capabilities";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation, Trans } from "react-i18next";
 import { UI_LANGUAGES, resolveLanguage } from "../i18n";
-import { setGamepadFocus } from "../utils/gamepadSpatialNav";
+import { getGamepadFocus, setGamepadFocus } from "../utils/gamepadSpatialNav";
 import { SETTINGS_TABS, tabForSection } from "../utils/settingsTabs";
 import { AGE_LIMIT_OPTIONS, canManageHousehold, isKidsProfile } from "../utils/profile";
 import SourcesSection from "../components/settings/SourcesSection";
@@ -38,6 +38,7 @@ import {
   HOME_ROWS,
   loadHomeLayout,
   loadHomeViewMode,
+  saveHomeLayout,
   saveHomeViewMode,
 } from "../utils/homeLayout";
 import { collectBackupData, restoreBackupData } from "../utils/backup";
@@ -740,6 +741,7 @@ function VersionSection() {
 // ── Home Layout Section ───────────────────────────────────────────────────────
 function HomeLayoutSection() {
   const { t } = useTranslation();
+  const canDrag = !isAndroidApp();
   const [order, setOrder] = useState(() => {
     const { order: o } = loadHomeLayout();
     return o;
@@ -751,21 +753,27 @@ function HomeLayoutSection() {
   const [viewMode, setViewMode] = useState(() => loadHomeViewMode());
   const [saved, setSaved] = useState(false);
   const dragItem = useRef(null);
-  const dragOver = useRef(null);
+  const moveFocus = useRef(null);
 
-  const handleDragStart = (idx) => {
-    dragItem.current = idx;
-  };
-  const handleDragEnter = (idx) => {
-    dragOver.current = idx;
-  };
-  const handleDragEnd = () => {
-    const newOrder = [...order];
-    const dragged = newOrder.splice(dragItem.current, 1)[0];
-    newOrder.splice(dragOver.current, 0, dragged);
-    dragItem.current = null;
-    dragOver.current = null;
-    setOrder(newOrder);
+  useLayoutEffect(() => {
+    const pending = moveFocus.current;
+    moveFocus.current = null;
+    if (!pending) return;
+    const { button, gamepad } = pending;
+    const target = button.disabled ? button.parentElement?.querySelector("button:not(:disabled)") : button;
+    if (gamepad) setGamepadFocus(target);
+    else target?.focus();
+  }, [order]);
+
+  const moveRow = (from, to) => {
+    if (from === null || from === to || to < 0 || to >= order.length) return;
+    setOrder((prev) => {
+      const next = [...prev];
+      const [row] = next.splice(from, 1);
+      next.splice(to, 0, row);
+      return next;
+    });
+    setSaved(false);
   };
 
   const toggleVisible = (id) => {
@@ -773,8 +781,7 @@ function HomeLayoutSection() {
   };
 
   const handleSave = () => {
-    storage.set(STORAGE_KEYS.HOME_ROW_ORDER, order);
-    storage.set(STORAGE_KEYS.HOME_ROW_VISIBLE, visible);
+    saveHomeLayout(order, visible);
     saveHomeViewMode(viewMode);
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
@@ -868,50 +875,66 @@ function HomeLayoutSection() {
         {order.map((id, idx) => (
           <div
             key={id}
-            draggable
-            onDragStart={() => handleDragStart(idx)}
-            onDragEnter={() => handleDragEnter(idx)}
-            onDragEnd={handleDragEnd}
-            onDragOver={(e) => e.preventDefault()}
+            draggable={canDrag}
+            onDragStart={() => { dragItem.current = idx; }}
+            onDragEnd={() => { dragItem.current = null; }}
+            onDragOver={(e) => {
+              if (dragItem.current !== null) e.preventDefault();
+            }}
+            onDrop={(e) => {
+              if (dragItem.current === null) return;
+              e.preventDefault();
+              moveRow(dragItem.current, idx);
+              dragItem.current = null;
+            }}
             style={{
               display: "flex",
               alignItems: "center",
-              gap: 12,
+              gap: 8,
               background: "var(--surface)",
               border: "1px solid var(--border)",
               borderRadius: 8,
-              padding: "10px 14px",
-              cursor: "grab",
-              opacity: visible[id] ? 1 : 0.45,
-              transition: "opacity 0.2s",
+              padding: "6px 10px",
+              cursor: canDrag ? "grab" : undefined,
               userSelect: "none",
             }}
           >
-            {/* Drag handle */}
-            <span
-              style={{
-                color: "var(--text3)",
-                fontSize: 16,
-                lineHeight: 1,
-                flexShrink: 0,
-              }}
-            >
-              ⠿
-            </span>
+            {canDrag && <span aria-hidden="true" style={{ color: "var(--text3)" }}>⠿</span>}
 
-            {/* Label */}
             <span
               style={{
                 flex: 1,
                 fontSize: 14,
                 fontWeight: 500,
-                color: "var(--text)",
+                color: visible[id] ? "var(--text)" : "var(--text3)",
               }}
             >
               {rowLabels[id] || id}
             </span>
 
-            {/* Toggle */}
+            <div className="home-layout-move">
+              {[-1, 1].map((step) => (
+                <button
+                  key={step}
+                  type="button"
+                  className="btn btn-ghost"
+                  aria-label={t(step < 0 ? "settings.homeLayout.moveUp" : "settings.homeLayout.moveDown", {
+                    row: rowLabels[id] || id,
+                  })}
+                  disabled={idx + step < 0 || idx + step >= order.length}
+                  onClick={({ currentTarget: button }) => {
+                    const gamepad = getGamepadFocus() === button;
+                    if (gamepad || document.activeElement === button) {
+                      moveFocus.current = { button, gamepad };
+                    }
+                    moveRow(idx, idx + step);
+                  }}
+                >
+                  {step < 0 ? "↑" : "↓"}
+                </button>
+              ))}
+            </div>
+
             <Toggle
               value={visible[id]}
               onChange={() => toggleVisible(id)}
