@@ -38,7 +38,7 @@ export async function apiRequest(path, data, {
   const profile = window?.electron?.profile?.id;
   const response = await fetch(path, {
     credentials: "same-origin", signal, method: method ?? (body === undefined ? "GET" : "POST"),
-    keepalive: path === "/api/storage" && body?.length < 15000,
+    keepalive: (path === "/api/storage" || path === "/api/sources/save") && body?.length < 15000,
     headers: {
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       ...(profile ? { "X-Streambert-Profile": profile } : {}),

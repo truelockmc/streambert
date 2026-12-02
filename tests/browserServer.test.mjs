@@ -25,6 +25,7 @@ const { createFileHandler } = require("../src/server/fileRoutes");
 const { createResolver } = require("../src/server/resolver");
 const { authorizePublicUrl } = require("../src/server/netGuard");
 const { rewritePlaylist } = require("../src/ipc/streamProxy");
+const { DEFAULT_SOURCES } = require("../src/shared/sources");
 
 function temp(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "streambert-test-"));
@@ -164,6 +165,18 @@ test("RPC allowlist, browser login, static assets, signed stream children and fi
   const chosen = await request("/api/profiles/select", post({ id: "default" }, headers));
   assert.equal(chosen.status, 204);
   headers.cookie += "; " + chosen.headers.get("set-cookie").split(";")[0];
+  const saveSourceList = (sources, previous = DEFAULT_SOURCES) =>
+    request("/api/sources/save", post({ previous, sources }, headers)).then((reply) => reply.json());
+  const renamed = DEFAULT_SOURCES.map((source, index) => index === 0 ? { ...source, label: "Renamed" } : source);
+  const toggled = DEFAULT_SOURCES.map((source, index) => index === 1 ? { ...source, enabled: false } : source);
+  const saves = await Promise.all([saveSourceList(renamed), saveSourceList(toggled)]);
+  const winner = saves.find(({ applied }) => applied);
+  const conflict = saves.find(({ applied }) => !applied);
+  assert.ok(winner && conflict);
+  assert.deepEqual(conflict.sources, winner.sources);
+  const combined = [renamed[0], toggled[1], ...DEFAULT_SOURCES.slice(2)];
+  assert.deepEqual(await saveSourceList(combined, conflict.sources), { applied: true, sources: combined });
+  assert.deepEqual((await (await request("/api/bootstrap", { headers })).json()).storage.playerSources, combined);
   assert.deepEqual(await (await request("/api/rpc/get-app-version", post({ args: [] }, headers))).json(), { result: "2.7.0" });
   assert.equal((await request("/api/rpc/reset-app", post({ args: [] }, headers))).status, 403);
   assert.equal((await request("/api/rpc/file-exists", post({ args: [path.resolve(dir, "..", "outside.txt")] }, headers))).status, 403);

@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { getSources } from "../../utils/api";
+import { isWebBuild } from "../../utils/capabilities";
 import { storage, STORAGE_KEYS } from "../../utils/storage";
+import { apiRequest } from "../../web/bridge";
 import {
-  applyTestResult, exportSources, importSources, importSummary, mergeSavedResults, moveSource, parseSourceImport,
-  rowHasLoadingEdits, saveSources, storeTestResult, testAllSummary,
+  applyTestResult, exportSources, importSources, importSummary, moveSource, parseSourceImport,
+  planSourceEdits, rowHasLoadingEdits, storeTestResult, testAllSummary,
 } from "../../utils/sourceList";
 import { newDefaultSources, resetStatusOnEdit, sourceKinds, validateSource } from "../../shared/sources";
+import { useSettingsAutosave } from "../../utils/useSettingsAutosave";
 import SourceEditor from "./SourceEditor";
 
 function draftEntry(source, rowKey) {
@@ -25,6 +28,28 @@ function serialize(entry) {
     params: new Set(keys).size === keys.length ? params : null,
     hideCss: entry.hideCss.map((value) => value.trim()).filter(Boolean),
   };
+}
+
+const snapshot = (rows) => rows.map(({ rowKey, paramRows, ...source }) => ({ rowKey, source }));
+
+async function writeSources(update) {
+  let previous = getSources();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const next = update(previous);
+    if (next === undefined) return previous;
+    if (isWebBuild()) {
+      const result = await apiRequest("/api/sources/save", { previous, sources: next });
+      if (result.applied) return result.sources;
+      previous = result.sources;
+    } else {
+      if (JSON.stringify(next) === JSON.stringify(previous)) return previous;
+      if (next === null) storage.remove(STORAGE_KEYS.PLAYER_SOURCES);
+      else storage.set(STORAGE_KEYS.PLAYER_SOURCES, next);
+      if (await storage.flush() === false) throw new Error("Source storage did not sync");
+      return getSources();
+    }
+  }
+  throw new Error("Sources changed during save");
 }
 
 function SourceStatus({ entry }) {
@@ -53,7 +78,7 @@ export default function SourcesSection({ Toggle, Select, ConfirmDialog, revision
   const rowNumber = useRef(0);
   const makeRow = (source) => draftEntry(source, ++rowNumber.current);
   const [draft, setDraft] = useState(() => getSources().map(makeRow));
-  const [baseline, setBaseline] = useState(draft);
+  const [editVersion, setEditVersion] = useState(0);
   const [editing, setEditing] = useState(null);
   const [errors, setErrors] = useState([]);
   const [testedError, setTestedError] = useState(null);
@@ -67,6 +92,8 @@ export default function SourcesSection({ Toggle, Select, ConfirmDialog, revision
   const importInput = useRef(null);
   const activeTest = useRef(null);
   const mounted = useRef(false);
+  const baseline = useRef(null);
+  if (baseline.current === null) baseline.current = snapshot(draft);
 
   useEffect(() => {
     mounted.current = true;
@@ -86,7 +113,7 @@ export default function SourcesSection({ Toggle, Select, ConfirmDialog, revision
     activeTest.current = null;
     const next = getSources().map(makeRow);
     setDraft(next);
-    setBaseline(next);
+    baseline.current = snapshot(next);
     setEditing(null);
     setErrors([]);
     setRunning(null);
@@ -110,19 +137,23 @@ export default function SourcesSection({ Toggle, Select, ConfirmDialog, revision
         ? { ...row, web: results.get(row.rowKey) }
         : row);
       setDraft(refresh);
-      setBaseline(refresh);
     }
     window.addEventListener("streambert:storage-changed", syncResults);
     return () => window.removeEventListener("streambert:storage-changed", syncResults);
   }, []);
 
-  const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
-  const locked = readOnly || running !== null || batch !== null || committing;
+  const locked = readOnly || running !== null || batch !== null;
+  const testLocked = locked || committing;
   const additions = newDefaultSources(getSources()).filter(({ id }) => !draft.some((entry) => entry.id === id));
+
+  function editDraft(next) {
+    setDraft(next);
+    setEditVersion((version) => version + 1);
+  }
 
   function add(source) {
     const row = makeRow(source);
-    setDraft([...draft, row]);
+    editDraft([...draft, row]);
     setEditing(row.rowKey);
     setMessage(null);
   }
@@ -132,7 +163,7 @@ export default function SourcesSection({ Toggle, Select, ConfirmDialog, revision
     const before = serialize(entry);
     const after = serialize(next);
     next.web = resetStatusOnEdit(before, after).web;
-    setDraft(draft.map((row) => row.rowKey === entry.rowKey ? next : row));
+    editDraft((rows) => rows.map((row) => row.rowKey === entry.rowKey ? { ...next, id: row.id } : row));
     setErrors(errors.filter(({ rowKey, field }) => rowKey !== entry.rowKey || !(field in changes || field === "params")));
     setMessage(null);
   }
@@ -164,25 +195,12 @@ export default function SourcesSection({ Toggle, Select, ConfirmDialog, revision
         return result;
       }
       const tested = applyTestResult(validation.source, result, Date.now());
-      const list = storeTestResult(getSources(), { ...tested, id: entry.id });
       const refresh = (rows) => rows.map((row) => row.rowKey === entry.rowKey ? { ...row, web: tested.web } : row);
       setDraft(refresh);
-      if (list) {
-        storage.set(STORAGE_KEYS.PLAYER_SOURCES, list);
-        try {
-          if (await storage.flush() === false) throw new Error("Source storage did not sync");
-          if (canUpdate()) {
-            const stored = getSources();
-            const current = stored.find(({ id }) => id === entry.id);
-            if (current) {
-              setBaseline((rows) => rows.map((row) => row.rowKey === entry.rowKey && !rowHasLoadingEdits(serialize(row), stored)
-                ? { ...row, web: current.web }
-                : row));
-            }
-          }
-        } catch {
-          if (canUpdate()) setMessage("saveError");
-        }
+      try {
+        await writeSources((stored) => storeTestResult(stored, { ...tested, id: entry.id }) ?? undefined);
+      } catch {
+        if (canUpdate()) setMessage("saveError");
       }
       return result;
     } catch {
@@ -195,7 +213,7 @@ export default function SourcesSection({ Toggle, Select, ConfirmDialog, revision
   }
 
   async function testRows(rows, all = false) {
-    if (locked || activeTest.current || !rows.length) return;
+    if (testLocked || activeTest.current || !rows.length) return;
     const controller = new AbortController();
     activeTest.current = controller;
     setTestedError(null);
@@ -220,25 +238,27 @@ export default function SourcesSection({ Toggle, Select, ConfirmDialog, revision
     }
   }
 
-  async function persist(list) {
+  async function persist(update, onSaved) {
     setCommitting(true);
     setMessage(null);
-    setErrors([]);
     try {
-      if (list === null) storage.remove(STORAGE_KEYS.PLAYER_SOURCES);
-      else storage.set(STORAGE_KEYS.PLAYER_SOURCES, list);
-      if (await storage.flush() === false) throw new Error("Source storage did not sync");
-      const next = getSources().map(makeRow);
-      setBaseline(next);
-      setDraft(next);
-      setEditing(null);
-      setTestedError(null);
-      setMessage("saved");
+      const stored = await writeSources(update);
+      if (onSaved(stored) !== false) setMessage("saved");
     } catch {
       setMessage("saveError");
+      return false;
     } finally {
       setCommitting(false);
     }
+  }
+
+  function replaceDraft(stored) {
+    const rows = stored.map(makeRow);
+    baseline.current = snapshot(rows);
+    setDraft(rows);
+    setEditing(null);
+    setErrors([]);
+    setTestedError(null);
   }
 
   // Downloads the saved list (without test results) to move or share it.
@@ -268,33 +288,35 @@ export default function SourcesSection({ Toggle, Select, ConfirmDialog, revision
     });
   }
 
-  // The import only changes the list on screen; Save keeps it.
   function applyImport(mode) {
-    const next = importSources(draft.map(serialize), pendingImport.sources, mode);
-    setDraft(next.map(makeRow));
-    setEditing(null);
-    setErrors([]);
+    const { sources } = pendingImport;
     setPendingImport(null);
-    setMessage("imported");
+    void persist((stored) => importSources(stored, sources, mode), replaceDraft);
   }
 
-  function save() {
-    const result = saveSources(draft.map(serialize));
-    if (!result.ok) {
-      setErrors(result.errors.map((error) => ({ ...error, rowKey: draft[error.index].rowKey })));
-      setEditing(draft[result.errors[0].index].rowKey);
-      return;
-    }
-    void persist(mergeSavedResults(result.list, getSources()));
-  }
+  const autosave = useSettingsAutosave({ editVersion }, () => {
+    const edited = draft.map(serialize);
+    let plan;
+    return persist((stored) => {
+      plan = planSourceEdits(baseline.current, edited, stored);
+      setErrors(plan.errors);
+      return plan.list;
+    }, () => {
+      baseline.current = plan.rows;
+      const ids = new Map(plan.rows.map(({ rowKey, source }) => [rowKey, source.id]));
+      setDraft((rows) => rows.map((row) => !row.id && ids.has(row.rowKey)
+        ? { ...row, id: ids.get(row.rowKey) } : row));
+      return plan.errors.length === 0;
+    });
+  }, !readOnly);
 
   return (
-    <section className="settings-section source-settings" aria-labelledby="source-settings-title">
+    <section {...autosave} className="settings-section source-settings" aria-labelledby="source-settings-title">
       {readOnly && <p>{t("profiles.managed")}</p>}
       <div className="source-heading">
         <h2 className="settings-section-title" id="source-settings-title">{t("settings.tabs.sources")}</h2>
         <div className="source-actions source-test-actions">
-          {!readOnly && <button type="button" className="btn btn-secondary" disabled={batch === null && locked}
+          {!readOnly && <button type="button" className="btn btn-secondary" disabled={batch === null && testLocked}
             onClick={() => batch ? activeTest.current?.abort() : void testRows(draft, true)}>
             {label(batch ? "stop" : "testAll")}
           </button>}
@@ -322,14 +344,14 @@ export default function SourcesSection({ Toggle, Select, ConfirmDialog, revision
             {[-1, 1].map((step) => <button type="button" className="btn btn-ghost" key={step}
               aria-label={label(step < 0 ? "moveUp" : "moveDown")}
               disabled={locked || index + step < 0 || index + step >= draft.length}
-              onClick={() => setDraft(moveSource(draft, index, step))}>{step < 0 ? "↑" : "↓"}</button>)}
+              onClick={() => editDraft(moveSource(draft, index, step))}>{step < 0 ? "↑" : "↓"}</button>)}
           </div>
           <div className="source-description">
             <strong>{entry.label || label("newName")}</strong>
             <SourceStatus entry={entry} />
           </div>
           <div className="source-actions">
-            <button type="button" className="btn btn-secondary" disabled={locked} onClick={() => void testRows([entry])}>
+            <button type="button" className="btn btn-secondary" disabled={testLocked} onClick={() => void testRows([entry])}>
               {label(running === entry.rowKey ? "testing" : "test")}
             </button>
             <button type="button" className="btn btn-ghost" aria-expanded={editing === entry.rowKey}
@@ -359,8 +381,8 @@ export default function SourcesSection({ Toggle, Select, ConfirmDialog, revision
             {pendingImport.invalid > 0 && <> · {label("importInvalid", { count: pendingImport.invalid })}</>}
           </span>
           <div className="source-actions">
-            <button type="button" className="btn btn-primary" onClick={() => applyImport("merge")}>{label("importMerge")}</button>
-            <button type="button" className="btn btn-secondary" onClick={() => applyImport("replace")}>{label("importReplace")}</button>
+            <button type="button" className="btn btn-primary" disabled={testLocked} onClick={() => applyImport("merge")}>{label("importMerge")}</button>
+            <button type="button" className="btn btn-secondary" disabled={testLocked} onClick={() => applyImport("replace")}>{label("importReplace")}</button>
           </div>
         </>}
         <button type="button" className="btn btn-ghost" onClick={() => setPendingImport(null)}>{label(pendingImport.error ? "dismiss" : "cancel")}</button>
@@ -368,14 +390,13 @@ export default function SourcesSection({ Toggle, Select, ConfirmDialog, revision
 
       <div className="source-heading source-footer">
         <div className="source-actions">
-          <button type="button" className="btn btn-ghost" disabled={locked} onClick={() => setConfirm("defaults")}>{label("reset")}</button>
+          <button type="button" className="btn btn-ghost" disabled={testLocked} onClick={() => setConfirm("defaults")}>{label("reset")}</button>
           <button type="button" className="btn btn-ghost" disabled={locked} onClick={exportFile}>{label("export")}</button>
           <button type="button" className="btn btn-ghost" disabled={locked} onClick={() => importInput.current?.click()}>{label("import")}</button>
           <input ref={importInput} type="file" accept="application/json,.json" hidden onChange={chooseImport} />
         </div>
         <div className="source-actions">
           {message && <span role="status">{label(message)}</span>}
-          <button type="button" className="btn btn-primary" disabled={locked || !dirty} onClick={save}>{label("save")}</button>
         </div>
       </div>
       {confirm !== null && createPortal(<ConfirmDialog irreversible={confirm === "defaults"} title={label(confirm === "defaults" ? "reset" : "delete")}
@@ -383,9 +404,9 @@ export default function SourcesSection({ Toggle, Select, ConfirmDialog, revision
         confirmLabel={label(confirm === "defaults" ? "reset" : "delete")} onCancel={() => setConfirm(null)}
         onConfirm={() => {
           setConfirm(null);
-          if (confirm === "defaults") void persist(null);
+          if (confirm === "defaults") void persist(() => null, replaceDraft);
           else {
-            setDraft(draft.filter(({ rowKey }) => rowKey !== confirm));
+            editDraft(draft.filter(({ rowKey }) => rowKey !== confirm));
             setEditing(null);
           }
         }} />, document.body)}

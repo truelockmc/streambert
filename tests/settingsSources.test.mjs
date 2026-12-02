@@ -8,7 +8,8 @@ import { SETTINGS_TABS, tabForSection } from "../src/utils/settingsTabs.js";
 import { getEnabledSources, getNextNonAsyncSource, getSourceUrl, pickSource, webSourceChoices } from "../src/utils/api.js";
 import { storage, setStorageBackend } from "../src/utils/storage.js";
 import { createServerStorage } from "../src/web/serverStorage.js";
-import { applyTestResult, moveSource, saveSources } from "../src/utils/sourceList.js";
+import { applyTestResult, moveSource, planSourceEdits } from "../src/utils/sourceList.js";
+import { createSettingsSaveQueue } from "../src/utils/useSettingsAutosave.js";
 
 const require = createRequire(import.meta.url);
 const { classifyResponse, createHiddenPageCapture } = require("../src/server/hiddenPage");
@@ -17,6 +18,44 @@ const { createPlayHandler } = require("../src/server/playRoutes");
 const { createResolver } = require("../src/server/resolver");
 const find = (id) => DEFAULT_SOURCES.find((source) => source.id === id);
 const vidfast = find("vidfast");
+
+test("autosave reconciles a partial write and a revert queued during the failure", async () => {
+  const starting = { first: "", second: "" };
+  const queue = createSettingsSaveQueue(starting);
+  const persisted = { ...starting };
+  let finish;
+  const partial = queue.commit({ first: "one", second: "two" }, async (_keys, confirm) => {
+    persisted.first = "one";
+    confirm("first");
+    return new Promise((resolve) => { finish = resolve; });
+  });
+  await queue.commit({ first: "", second: "two" }, (keys) => {
+    assert.deepEqual(keys, new Set(["first", "second"]));
+    persisted.first = "";
+    persisted.second = "two";
+  });
+  finish(false);
+  await partial;
+  assert.deepEqual(persisted, { first: "", second: "two" });
+  assert.equal(queue.hasUnconfirmed(), false);
+});
+
+test("a failed write can be retried without changing the field again", async () => {
+  const queue = createSettingsSaveQueue({ threshold: 20 });
+  const values = { threshold: 25 };
+  await queue.commit(values, () => false);
+  assert.equal(queue.hasUnconfirmed(), true);
+  let retries = 0;
+  const retry = (keys) => {
+    assert.deepEqual(keys, new Set(["threshold"]));
+    retries++;
+  };
+  await queue.commit(values, retry);
+  assert.equal(retries, 0);
+  await queue.commit(values, retry, true);
+  assert.equal(retries, 1);
+  assert.equal(queue.hasUnconfirmed(), false);
+});
 
 test("settings tabs map every supported deep link", () => {
   assert.deepEqual(SETTINGS_TABS.map(({ id }) => id),
@@ -64,15 +103,18 @@ test("source edits reset affected tests and preserve IDs and unrelated status", 
   assert.equal(movieEdit.web.tv, "works");
   assert.equal(resetStatusOnEdit(vidfast, { ...vidfast, label: "Renamed" }).web.movie, "works");
   const test = applyTestResult(movieEdit, { movie: { status: "failed", reason: "no stream found" } }, 10);
-  const { list, ok } = saveSources([test, { ...vidfast, id: "" }]);
-  assert.equal(ok, true);
+  const { list, errors } = planSourceEdits([], [
+    { ...test, rowKey: 1 }, { ...vidfast, id: "", rowKey: 2 },
+  ], []);
+  assert.deepEqual(errors, []);
   assert.equal(list[0].id, vidfast.id);
   assert.equal(list[0].web.movie, "failed");
   assert.equal(list[0].web.testedAt, 10);
   assert.deepEqual(list[0].web.reasons, { movie: "no stream found" });
   assert.equal(list[1].id, "vidfast-2");
   assert.deepEqual(moveSource(list, 1, -1), [list[1], list[0]]);
-  assert.equal(saveSources([test, test]).errors[0].message, "duplicateId");
+  assert.equal(planSourceEdits([], [{ ...test, rowKey: 1 }, { ...test, rowKey: 2 }], [])
+    .errors[0].message, "duplicateId");
 });
 
 test("source choices preserve preferred sources and respect availability and order", () => {
