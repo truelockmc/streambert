@@ -40,6 +40,7 @@ import { useGamepadNav } from "./utils/useGamepadNav";
 import { useTvRemoteMode } from "./utils/tvRemoteMode";
 import { useKeyboardNav } from "./utils/useKeyboardNav";
 import { installAndroidBack, isAndroidApp } from "./web/androidApp";
+import { isSameDestination } from "./utils/navigation";
 import { FINISHED_PERCENT, continueKey, getContinueWatching, withFinishedProgress } from "./utils/continueWatching";
 import { enableDragScroll } from "./utils/dragScroll";
 
@@ -710,6 +711,7 @@ export default function App() {
   // ── Navigation ────────────────────────────────────────────────────────────
   // Refs so navigate/navigateBack never need page/selected as deps
   const pageRef = useRef(page);
+  const openGeneralRef = useRef(null);
   const selectedRef = useRef(selected);
   const navStackRef = useRef(navStack);
   useEffect(() => {
@@ -735,15 +737,31 @@ export default function App() {
     });
   }, []);
 
+  const clearSettingsSection = useCallback(() => {
+    if (pageRef.current !== "settings" || !selectedRef.current?.section) return;
+    selectedRef.current = null;
+    setSelected(null);
+  }, []);
+
   const navigate = useCallback((pg, data = null) => {
-    if (pg === "downloads" && isKidsProfile()) return;
+    if (pg === "downloads" && isKidsProfile()) return false;
+    const currentPage = pageRef.current;
+    const currentItem = selectedRef.current;
+    if (pg === "settings" && currentPage === "settings" && !data?.section) {
+      openGeneralRef.current?.();
+      clearSettingsSection();
+      return false;
+    }
+    if (isSameDestination(currentPage, currentItem, pg, data)) return false;
     // Going back to a page opened from Continue Watching shouldn't start
     // the player again, so the back entry drops the autoPlay flag.
-    const { autoPlay: _autoPlay, ...prevSelected } = selectedRef.current || {};
+    const { autoPlay: _autoPlay, ...prevSelected } = currentItem || {};
     setNavStack((prev) => [
       ...prev,
-      { page: pageRef.current, selected: selectedRef.current ? prevSelected : null },
+      { page: currentPage, selected: currentItem ? prevSelected : null },
     ]);
+    pageRef.current = pg;
+    selectedRef.current = data;
     setSelected(data);
     setPage(pg);
     setShowSearch(false);
@@ -751,7 +769,8 @@ export default function App() {
     if (typeof gc === "function") {
       requestIdleCallback(() => gc(), { timeout: 2000 });
     }
-  }, []);
+    return true;
+  }, [clearSettingsSection]);
 
   // Opening a different movie or show starts at the top of the page.
   useEffect(() => {
@@ -861,9 +880,7 @@ export default function App() {
   );
 
   const handleSelectResult = useCallback(
-    (item) => {
-      navigate(item.media_type === "tv" ? "tv" : "movie", item);
-    },
+    (item) => navigate(item.media_type === "tv" ? "tv" : "movie", item),
     [navigate],
   );
 
@@ -1272,6 +1289,8 @@ export default function App() {
                 apiKey={apiKey}
                 onChangeApiKey={changeApiKey}
                 initialSection={selected?.section}
+                openGeneralRef={openGeneralRef}
+                onClearSection={clearSettingsSection}
               />
             )}
             {page === "downloads" && (
@@ -1513,11 +1532,11 @@ export default function App() {
                       key={entry.id}
                       className="episode-check-item"
                       onClick={() => {
-                        clearTimeout(episodeDismissTimerRef.current);
-                        navigate("tv", {
+                        if (!navigate("tv", {
                           ...entry.seriesItem,
                           season: entry.season ?? 1,
-                        });
+                        })) return;
+                        clearTimeout(episodeDismissTimerRef.current);
                         setEpisodeCheckStatus(null);
                       }}
                       style={{

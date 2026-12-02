@@ -69,7 +69,7 @@ export default function ManageProfiles({ main, onClose, onChanged }) {
             <legend>{t("profiles.color")}</legend>
             {COLORS.map((color, index) => <button type="button" key={color}
               aria-pressed={draft.color === color} aria-label={t("profiles.colorOption", { n: index + 1 })}
-              style={{ "--profile-color": color }} onClick={() => edit({ color })} />)}
+              style={{ "--profile-color": color }} onClick={() => { if (draft.color !== color) edit({ color }); }} />)}
           </fieldset>
           {!draft.main && <div className="profile-toggle"><span>{t("profiles.kids")}</span>
             <Toggle value={draft.kids} title={t("profiles.kids")}

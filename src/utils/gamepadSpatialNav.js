@@ -74,8 +74,9 @@ function getScopeRoot() {
   const overlays = Array.from(
     document.querySelectorAll('[role="dialog"][aria-modal="true"], [class*="overlay"], [class*="backdrop"]'),
   ).filter((el) => isVisible(el) && isModalRoot(el));
-  if (overlays.length === 0) return document;
-  return overlays[overlays.length - 1];
+  if (overlays.length) return overlays[overlays.length - 1];
+  const popovers = Array.from(document.querySelectorAll("[data-gamepad-popover]"));
+  return popovers.findLast(isVisible) ?? document;
 }
 
 function getCandidates() {

@@ -136,6 +136,7 @@ export function normalizeFilters(stored) {
 
 /** Filters after changing one of them, keeping the rest consistent. */
 export function updateFilters(prev, key, value) {
+  if (prev[key] === value) return prev;
   const next = { ...prev, [key]: value };
   if (key === "type") {
     // Genre ids differ between movies and series: switch to the equivalent

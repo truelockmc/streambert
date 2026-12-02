@@ -1317,8 +1317,8 @@ export default function MoviePage({
                         : "")
                     }
                     onClick={() => {
-                      setShowSourceMenu(false);
                       if (src.id === playerSource) return;
+                      setShowSourceMenu(false);
                       // Manual selection wins over auto-failover
                       clearFailoverSource(`movie_${item.id}_${dubMode}`);
                       setPlayerSource(src.id);
