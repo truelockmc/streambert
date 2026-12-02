@@ -126,6 +126,8 @@ async function run() {
     assert.equal((await evaluate(main, () => window.electron.secureSet("apikey", "fixture-token"))).ok, true);
 
     const phone = await device("phone", 390);
+    phone.debugger.attach("1.3");
+    await phone.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
     assert.equal(await evaluate(phone, () => document.querySelector(".profile-gate").scrollWidth <= innerWidth), true);
     const kidId = await evaluate(phone, async () =>
       (await (await fetch("/api/profiles")).json()).profiles.find((item) => item.kids).id);
@@ -162,6 +164,48 @@ async function run() {
           document.activeElement.getAttribute("aria-label") === label;
       }, label, direction, edge));
     }
+    const settingsStorage = (wc) => evaluate(wc, async () => (await (await fetch("/api/bootstrap")).json()).storage);
+    await until("category moves save automatically", async () => {
+      const { homeRowOrder } = await settingsStorage(phone);
+      return homeRowOrder?.[0] === "newEpisodes" && homeRowOrder.at(-1) === "recommendedAnime";
+    });
+
+    await click(phone, "Playback", ".settings-tab");
+    const beforeThreshold = (await settingsStorage(phone)).watchedThreshold;
+    const newThreshold = beforeThreshold === 45 ? 46 : 45;
+    const editSetting = (wc, selector, value) => evaluate(wc, (selector, value) => {
+      const input = document.querySelector(selector);
+      input.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, String(value));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }, selector, value);
+    await editSetting(phone, '#settings-panel-playback input[type="number"][max="300"]', newThreshold);
+    await delay(350);
+    assert.equal((await settingsStorage(phone)).watchedThreshold, beforeThreshold);
+    await evaluate(phone, () => document.activeElement.blur());
+    await until("text field saves on blur", async () => (await settingsStorage(phone)).watchedThreshold === newThreshold);
+    await evaluate(phone, () => {
+      const fetchOriginal = window.fetch;
+      window.fetch = (url, options) => {
+        if (url === "/api/storage" && JSON.parse(options.body).change.set?.watchedThreshold === 51) {
+          window.fetch = fetchOriginal;
+          return Promise.resolve(Response.json({ error: "Fixture rejected the setting" }, { status: 403 }));
+        }
+        return fetchOriginal(url, options);
+      };
+    });
+    await editSetting(phone, '#settings-panel-playback input[type="number"][max="300"]', 51);
+    await evaluate(phone, () => document.activeElement.blur());
+    await until("server rejection is shown", () => evaluate(phone, () =>
+      [...document.querySelectorAll("#settings-panel-playback [role=alert]")].some((element) =>
+        element.textContent.includes("The request failed"))));
+    assert.equal((await settingsStorage(phone)).watchedThreshold, newThreshold);
+    await evaluate(phone, () => {
+      const input = document.querySelector('#settings-panel-playback input[type="number"][max="300"]');
+      input.focus();
+      input.blur();
+    });
+    await until("same value can be retried", async () => (await settingsStorage(phone)).watchedThreshold === 51);
 
     const switchProfile = async (wc) => {
       await until("profile menu", () => evaluate(wc, () => {
@@ -192,6 +236,23 @@ async function run() {
     await until("wrong PIN displayed", () => evaluate(phone, () => document.querySelector(".profile-error")?.textContent === "Wrong PIN"));
     for (const digit of "1234") await click(phone, digit, ".profile-keypad button");
     await until("PIN unlock", async () => (await profileId(phone)) === adult.body.id);
+
+    main.debugger.attach("1.3");
+    await main.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await click(main, "Settings", ".sidebar-btn");
+    await click(main, "Sources", ".settings-tab");
+    await evaluate(main, () => document.querySelector(".source-row button[aria-expanded]").click());
+    const sourceAddress = ".source-editor .source-field:nth-of-type(2) input";
+    await editSetting(main, sourceAddress, "not an address");
+    await evaluate(main, () => document.activeElement.blur());
+    await until("invalid source address is marked", () => evaluate(main, (selector) =>
+      document.querySelector(selector)?.getAttribute("aria-invalid") === "true", sourceAddress));
+    assert.deepEqual((await settingsStorage(main)).playerSources, []);
+    const correctedAddress = "https://example.test/movie/{id}";
+    await editSetting(main, sourceAddress, correctedAddress);
+    await evaluate(main, () => document.activeElement.blur());
+    await until("corrected source autosaves", async () =>
+      (await settingsStorage(main)).playerSources?.[0]?.movieUrl === correctedAddress);
 
     await Promise.all([
       post(main, "/api/storage", { change: { merge: { progress: { movie_1: 10 } } } }),

@@ -1,4 +1,4 @@
-import { DEFAULT_SOURCES, loadingFieldsEqual, sourceIdFromLabel, sourceKinds, validateSource } from "../shared/sources";
+import { DEFAULT_SOURCES, loadingFieldsEqual, resetStatusOnEdit, sourceIdFromLabel, sourceKinds, validateSource } from "../shared/sources";
 
 export function moveSource(list, index, delta) {
   const to = Math.max(0, Math.min(list.length - 1, index + delta));
@@ -8,22 +8,64 @@ export function moveSource(list, index, delta) {
   return next;
 }
 
-export function saveSources(draft) {
-  const list = [];
-  const errors = [];
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+export function planSourceEdits(baseline, draft, stored) {
+  const previous = new Map(baseline.map(({ rowKey, source }) => [rowKey, source]));
+  const current = new Map(stored.map((source) => [source.id, source]));
+  const reserved = new Set([...DEFAULT_SOURCES.map(({ id }) => id), ...current.keys(), ...draft.map(({ id }) => id)]);
   const seen = new Set();
-  const reserved = new Set([...DEFAULT_SOURCES, ...draft].map(({ id }) => id));
-  draft.forEach((entry, index) => {
-    const label = typeof entry.label === "string" ? entry.label : "";
-    const id = entry.id === "" ? sourceIdFromLabel(label, reserved) : entry.id;
-    const result = validateSource({ ...entry, id });
-    if (!result.ok) errors.push(...result.errors.map((error) => ({ ...error, index })));
-    if (seen.has(id)) errors.push({ index, field: "label", message: "duplicateId" });
-    seen.add(id);
+  const rows = [];
+  const errors = [];
+  for (const { rowKey, ...row } of draft) {
+    const old = previous.get(rowKey);
+    previous.delete(rowKey);
+    const label = typeof row.label === "string" ? row.label : "";
+    const id = old?.id || row.id || sourceIdFromLabel(label, reserved);
     reserved.add(id);
-    if (result.ok) list.push(result.source);
-  });
-  return errors.length ? { ok: false, errors } : { ok: true, list };
+    if (seen.has(id)) {
+      errors.push({ rowKey, field: "label", message: "duplicateId" });
+      continue;
+    }
+    seen.add(id);
+    const result = validateSource({ ...row, id });
+    if (!result.ok) {
+      errors.push(...result.errors.map((error) => ({ ...error, rowKey })));
+      if (old) rows.push({ rowKey, source: old });
+      continue;
+    }
+    const source = result.source;
+    if (!old) {
+      if (!current.has(id)) current.set(id, source);
+    } else if (current.has(id)) {
+      const before = current.get(id);
+      const edited = Object.entries(source).filter(([key, value]) => key !== "web" && !same(value, old[key]));
+      if (edited.length) {
+        const merged = validateSource({ ...before, ...Object.fromEntries(edited) });
+        if (!merged.ok) {
+          errors.push(...merged.errors.map((error) => ({ ...error, rowKey })));
+          rows.push({ rowKey, source: old });
+          continue;
+        }
+        current.set(id, resetStatusOnEdit(before, merged.source));
+      }
+    }
+    rows.push({ rowKey, source });
+  }
+  for (const source of previous.values()) current.delete(source.id);
+  const oldKeys = new Set(baseline.map(({ rowKey }) => rowKey));
+  const existingRows = rows.filter(({ rowKey }) => oldKeys.has(rowKey));
+  const currentKeys = new Set(existingRows.map(({ rowKey }) => rowKey));
+  const expectedOrder = baseline.filter(({ rowKey }) => currentKeys.has(rowKey)).map(({ rowKey }) => rowKey);
+  const moved = !same(existingRows.map(({ rowKey }) => rowKey), expectedOrder);
+  const lastExisting = rows.findLastIndex(({ rowKey }) => oldKeys.has(rowKey));
+  const inserted = rows.some(({ rowKey }, index) => index < lastExisting && !oldKeys.has(rowKey));
+  const list = [...current.values()];
+  if (!moved && !inserted) return { list, rows, errors };
+  const order = rows.map(({ source }) => source.id).filter((id) => current.has(id));
+  const reordered = new Set(order);
+  let index = 0;
+  return { list: list.map((source) => reordered.has(source.id) ? current.get(order[index++]) : source), rows, errors };
 }
 
 export function applyTestResult(source, result, testedAt) {
@@ -45,17 +87,6 @@ export function storeTestResult(stored, tested) {
   const index = stored.findIndex(({ id }) => id === tested.id);
   if (index < 0 || !loadingFieldsEqual(stored[index], tested)) return null;
   return stored.map((source, i) => i === index ? { ...source, web: tested.web } : source);
-}
-
-export function mergeSavedResults(list, stored) {
-  const byId = new Map(stored.map((source) => [source.id, source]));
-  return list.map((source) => {
-    const current = byId.get(source.id);
-    return current && loadingFieldsEqual(source, current) &&
-      (current.web.testedAt ?? -Infinity) > (source.web.testedAt ?? -Infinity)
-      ? { ...source, web: current.web }
-      : source;
-  });
 }
 
 export function rowHasLoadingEdits(row, stored) {

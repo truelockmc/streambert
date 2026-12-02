@@ -61,6 +61,7 @@
       "dayUnits": "Days before deleting watched downloads",
       "limit": "Limit total download size",
       "gbUnits": "Space limit in GB",
+      "invalidLimit": "Enter a whole number from 1 to 90 days or from 1 to 100,000 GB.",
       "help": "Clean-up removes watched downloads after the chosen number of days. The space limit can also remove unwatched downloads. Active downloads and playback are kept."
     }
   },
@@ -162,7 +163,6 @@
       "importInvalid": "{{count}} skipped (invalid)",
       "importMerge": "Add and update",
       "importReplace": "Replace my list",
-      "imported": "Imported. Press Save to keep the changes.",
       "importError": {
         "notJson": "That file isn't a Streambert sources file.",
         "notSources": "That file isn't a Streambert sources file.",
@@ -180,7 +180,6 @@
       "reset": "Reset to defaults",
       "confirmReset": "Replace your sources with the built-in list? Your added sources will be removed.",
       "saved": "Saved",
-      "save": "Save",
       "saveError": "Could not save sources. Try again.",
       "testError": "Could not run the source test.",
       "kind": {
@@ -305,8 +304,7 @@
       "hideRow": "Hide row",
       "showRow": "Show row",
       "moveUp": "Move {{row}} up",
-      "moveDown": "Move {{row}} down",
-      "save": "Save Layout"
+      "moveDown": "Move {{row}} down"
     },
     "backup": {
       "onStart": "On App Start",

@@ -6,6 +6,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { RpcError, makePathGuard } = require("./ipcRegistry");
 const { validateChange } = require("./profileStore");
 const { bootstrapStorage, changeError, HOUSEHOLD_ID, splitChange } = require("./profileData");
+const { loadSources, validateSource } = require("../shared/sources");
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
 const TYPES = {
@@ -197,6 +198,33 @@ async function startHttpServer({
       if (get && pathname === "/api/events") {
         hub.addClient(res, { profileId: profile.id, session, valid: () => Boolean(currentProfile()) });
         return;
+      }
+      if (post && pathname === "/api/sources/save") {
+        const { previous, sources } = await readJson(req);
+        const active = currentProfile();
+        if (!active) return profileRequired();
+        if (!active.main) return json(res, 403, { error: "Only the main profile can edit sources" });
+        const current = loadSources(store.getValue(HOUSEHOLD_ID, "playerSources"));
+        if (JSON.stringify(previous) !== JSON.stringify(current)) {
+          return json(res, 200, { applied: false, sources: current });
+        }
+        if (sources !== null && !Array.isArray(sources)) return json(res, 400, { error: "Invalid sources" });
+        const normalized = new Map();
+        for (const entry of sources ?? []) {
+          const { ok, source } = validateSource(entry);
+          if (!ok || normalized.has(source.id)) return json(res, 400, { error: "Invalid sources" });
+          normalized.set(source.id, source);
+        }
+        const next = sources === null ? null : [...normalized.values()];
+        if (JSON.stringify(next) === JSON.stringify(current)) {
+          await store.flush();
+          return json(res, 200, { applied: true, sources: current });
+        }
+        const change = next === null ? { remove: ["playerSources"] } : { set: { playerSources: next } };
+        store.apply(HOUSEHOLD_ID, change);
+        await store.flush();
+        hub.broadcast("storage-changed", change);
+        return json(res, 200, { applied: true, sources: loadSources(next) });
       }
       if (post && pathname === "/api/storage") {
         const { clientId, change, mutationId } = await readJson(req);

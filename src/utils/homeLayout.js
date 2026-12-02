@@ -1,7 +1,7 @@
 // ── Home Page Layout Utilities ────────────────────────────────────────────────
 // Shared between SettingsPage (editing) and HomePage (reading).
 
-import { storage } from "./storage";
+import { storage, STORAGE_KEYS } from "./storage";
 
 export const HOME_ROWS = [
   { id: "continue", label: "Continue Watching" },
@@ -20,8 +20,8 @@ const DEFAULT_ROW_VISIBLE = Object.fromEntries(
 );
 
 export function loadHomeLayout() {
-  const savedOrder = storage.get("homeRowOrder");
-  const savedVisible = storage.get("homeRowVisible");
+  const savedOrder = storage.get(STORAGE_KEYS.HOME_ROW_ORDER);
+  const savedVisible = storage.get(STORAGE_KEYS.HOME_ROW_VISIBLE);
   const knownIds = new Set(HOME_ROWS.map((r) => r.id));
 
   const order = savedOrder
@@ -39,8 +39,8 @@ export function loadHomeLayout() {
 }
 
 export function saveHomeLayout(order, visible) {
-  storage.set("homeRowOrder", order);
-  storage.set("homeRowVisible", visible);
+  if (order !== undefined) storage.set(STORAGE_KEYS.HOME_ROW_ORDER, order);
+  if (visible !== undefined) storage.set(STORAGE_KEYS.HOME_ROW_VISIBLE, visible);
 }
 
 /** "carousel" (default) | "list" */

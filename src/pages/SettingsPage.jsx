@@ -4,6 +4,7 @@ import { useTranslation, Trans } from "react-i18next";
 import { UI_LANGUAGES, resolveLanguage } from "../i18n";
 import { getGamepadFocus, setGamepadFocus } from "../utils/gamepadSpatialNav";
 import { SETTINGS_TABS, tabForSection } from "../utils/settingsTabs";
+import { useSettingsAutosave } from "../utils/useSettingsAutosave";
 import { AGE_LIMIT_OPTIONS, canManageHousehold, isKidsProfile } from "../utils/profile";
 import SourcesSection from "../components/settings/SourcesSection";
 import AndroidAppSection from "../components/settings/AndroidAppSection";
@@ -49,6 +50,28 @@ import {
 } from "../utils/tvRemoteMode";
 
 // ── Custom Select ─────────────────────────────────────────────────────────────
+async function flushSettings() {
+  try {
+    return (await storage.flush()) !== false;
+  } catch {
+    return false;
+  }
+}
+
+async function reportSettingsSave(setStatus, result) {
+  if (result === undefined) setStatus(null);
+  const ok = result ?? await flushSettings();
+  setStatus(ok ? "saved" : "failed");
+  if (ok) setTimeout(() => setStatus((status) => status === "saved" ? null : status), 2000);
+  return ok;
+}
+
+function SettingsSaveStatus({ status, labelKey = "settings.common.savedCheck" }) {
+  const { t } = useTranslation();
+  if (status === "failed") return <span role="alert">{t("profiles.errors.requestFailed")}</span>;
+  return status === "saved" && <span role="status" style={{ fontSize: 13, color: "#48c774" }}>{t(labelKey)}</span>;
+}
+
 function SettingsSelect({ value, onChange, options, style, label, invalid }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -780,19 +803,18 @@ function HomeLayoutSection() {
     setVisible((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const handleSave = () => {
-    saveHomeLayout(order, visible);
-    saveHomeViewMode(viewMode);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+  const autosave = useSettingsAutosave({ order, visible, viewMode }, (changed) => {
+    saveHomeLayout(changed.has("order") ? order : undefined, changed.has("visible") ? visible : undefined);
+    if (changed.has("viewMode")) saveHomeViewMode(viewMode);
+    return reportSettingsSave(setSaved);
+  });
 
   const rowLabels = Object.fromEntries(
     HOME_ROWS.map((r) => [r.id, r.labelKey ? t(r.labelKey) : r.label]),
   );
 
   return (
-    <div style={{ marginBottom: 40 }}>
+    <div {...autosave} style={{ marginBottom: 40 }}>
       <div className="settings-section-title">
         {t("settings.homeLayout.title")}
       </div>
@@ -956,14 +978,7 @@ function HomeLayoutSection() {
           gap: 12,
         }}
       >
-        <button className="btn btn-primary" onClick={handleSave}>
-          {t("settings.homeLayout.save")}
-        </button>
-        {saved && (
-          <span style={{ fontSize: 13, color: "#48c774" }}>
-            {t("settings.common.savedCheck")}
-          </span>
-        )}
+        <SettingsSaveStatus status={saved} />
       </div>
     </div>
   );
@@ -983,7 +998,7 @@ function ScheduledBackupSection() {
   const [backupPath, setBackupPath] = useState("");
   const [keepCount, setKeepCount] = useState(5);
   const [frequency, setFrequency] = useState("startup");
-  const [saved, setSaved] = useState(false);
+  const [feedback, setFeedback] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -1008,8 +1023,7 @@ function ScheduledBackupSection() {
     if (folder) setBackupPath(folder);
   };
 
-  const handleSave = async () => {
-    if (!isElectron) return;
+  const autosave = useSettingsAutosave({ enabled, backupPath, keepCount, frequency }, async () => {
     const settings = {
       enabled,
       path: backupPath,
@@ -1017,18 +1031,23 @@ function ScheduledBackupSection() {
       frequency,
       lastRun: null,
     };
-    // preserve lastRun from existing settings
-    const existing = await window.electron.getScheduledBackupSettings();
-    if (existing?.lastRun) settings.lastRun = existing.lastRun;
-    await window.electron.setScheduledBackupSettings(settings);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+    try {
+      const existing = await window.electron.getScheduledBackupSettings();
+      if (existing?.lastRun) settings.lastRun = existing.lastRun;
+      const result = await window.electron.setScheduledBackupSettings(settings);
+      if (result?.ok !== true) throw new Error("Could not save backup settings");
+      setFeedback("settings.common.savedCheck");
+    } catch {
+      setFeedback("profiles.errors.requestFailed");
+      return false;
+    }
+  }, isElectron && !loading);
 
   if (!isElectron || loading) return null;
 
   return (
     <div
+      {...autosave}
       style={{
         marginTop: 28,
         padding: "20px 22px",
@@ -1143,26 +1162,10 @@ function ScheduledBackupSection() {
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <button className="btn btn-primary" onClick={handleSave}>
-              {t("settings.common.save")}
-            </button>
-            {saved && (
-              <span style={{ fontSize: 13, color: "#48c774" }}>
-                {t("settings.common.savedCheck")}
-              </span>
-            )}
-          </div>
         </>
       )}
 
-      {!enabled && (
-        <div
-          style={{ display: "flex", justifyContent: "flex-end", marginTop: 0 }}
-        >
-          {/* empty, toggle handles everything */}
-        </div>
-      )}
+      {feedback && <span role="status">{t(feedback)}</span>}
     </div>
   );
 }
@@ -1323,27 +1326,6 @@ function AppearanceSection() {
   const [showCustomEditor, setShowCustomEditor] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  // Remember the committed (saved) values to revert on unmount if unsaved
-  const committedRef = useRef({
-    accent: storage.get(STORAGE_KEYS.ACCENT_COLOR) || "red",
-    theme: storage.get(STORAGE_KEYS.THEME) || "dark",
-    customVars: storage.get(STORAGE_KEYS.CUSTOM_THEME_VARS) || {
-      ...DEFAULT_CUSTOM_VARS,
-    },
-  });
-  const savedRef = useRef(false);
-
-  // Revert live preview when leaving without saving
-  useEffect(() => {
-    return () => {
-      if (!savedRef.current) {
-        const { accent, theme, customVars } = committedRef.current;
-        applyAccentColor(accent);
-        applyTheme(theme, theme === "custom" ? customVars : null);
-      }
-    };
-  }, []);
-
   const handleThemeSelect = (id) => {
     setTheme(id);
     if (id !== "custom") {
@@ -1360,47 +1342,48 @@ function AppearanceSection() {
     applyTheme("custom", next);
   };
 
-  const handleSave = async () => {
-    setSaved(false);
-    storage.set(STORAGE_KEYS.ACCENT_COLOR, accent);
-    storage.set(STORAGE_KEYS.ACCENT_IN_PLAYER, accentInPlayer);
-    storage.set(STORAGE_KEYS.FONT_SIZE, fontSize);
-    storage.set(STORAGE_KEYS.COMPACT_MODE, compact ? 1 : 0);
-    storage.set(STORAGE_KEYS.REDUCE_ANIMATIONS, noAnim ? 1 : 0);
-    storage.set(STORAGE_KEYS.GAMEPAD_ENABLED, gamepadEnabled);
-    window.dispatchEvent(new CustomEvent("streambert:gamepad-settings-changed"));
-    storage.set(STORAGE_KEYS.THEME, theme);
-    if (theme === "custom") {
-      storage.set(STORAGE_KEYS.CUSTOM_THEME_VARS, customVars);
+  const autosave = useSettingsAutosave({ accent, accentInPlayer, fontSize, compact, noAnim,
+    gamepadEnabled, theme, customVars, tvRemote }, async (changed, confirm) => {
+    setSaved(null);
+    if (changed.has("accent")) storage.set(STORAGE_KEYS.ACCENT_COLOR, accent);
+    if (changed.has("accentInPlayer")) storage.set(STORAGE_KEYS.ACCENT_IN_PLAYER, accentInPlayer);
+    if (changed.has("fontSize")) {
+      storage.set(STORAGE_KEYS.FONT_SIZE, fontSize);
+      const zoom = { sm: 0.85, normal: 1, lg: 1.15 };
+      window.electron?.setZoomFactor?.(zoom[fontSize] ?? 1);
     }
-    // Apply immediately
-    applyAccentColor(accent);
-    applyTheme(theme, theme === "custom" ? customVars : null);
-    const zoomMap = { sm: 0.85, normal: 1, lg: 1.15 };
-    if (window.electron?.setZoomFactor)
-      window.electron.setZoomFactor(zoomMap[fontSize] ?? 1);
-    document.body.classList.toggle("compact-mode", compact);
-    document.body.classList.toggle("no-anim", noAnim);
-    // Mark as saved so the cleanup effect doesn't revert
-    savedRef.current = true;
-    committedRef.current = { accent, theme, customVars };
-    // Notify App.jsx so playerSettings prop (accent + lang) is refreshed
-    window.dispatchEvent(new CustomEvent("streambert:player-settings-changed"));
-    // The TV remote setting is saved last: on Android it may have to ask the
-    // app whether this is a TV first, and that failing must not drop the
-    // settings above.
-    if (tvRemote !== null) {
+    if (changed.has("compact")) {
+      storage.set(STORAGE_KEYS.COMPACT_MODE, compact ? 1 : 0);
+      document.body.classList.toggle("compact-mode", compact);
+    }
+    if (changed.has("noAnim")) {
+      storage.set(STORAGE_KEYS.REDUCE_ANIMATIONS, noAnim ? 1 : 0);
+      document.body.classList.toggle("no-anim", noAnim);
+    }
+    if (changed.has("gamepadEnabled")) {
+      storage.set(STORAGE_KEYS.GAMEPAD_ENABLED, gamepadEnabled);
+      window.dispatchEvent(new CustomEvent("streambert:gamepad-settings-changed"));
+    }
+    if (changed.has("theme")) storage.set(STORAGE_KEYS.THEME, theme);
+    if (changed.has("customVars")) storage.set(STORAGE_KEYS.CUSTOM_THEME_VARS, customVars);
+    if (changed.has("accent") || changed.has("accentInPlayer")) {
+      window.dispatchEvent(new CustomEvent("streambert:player-settings-changed"));
+    }
+    const storedKeys = [...changed].filter((key) => key !== "tvRemote");
+    const stored = !storedKeys.length || await flushSettings();
+    if (stored) storedKeys.forEach(confirm);
+    if (changed.has("tvRemote") && tvRemote !== null) {
       setTvRemoteSave("saving");
       if (!(await setTvRemoteModeEnabled(tvRemote))) {
         setTvRemoteSave("failed");
-        return;
+        if (!stored) void reportSettingsSave(setSaved, false);
+        return false;
       }
       setTvRemoteSave("idle");
-      setTvRemote(null);
+      confirm("tvRemote");
     }
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+    return reportSettingsSave(setSaved, stored);
+  });
 
   const CUSTOM_VAR_LABELS = {
     "--bg": t("settings.appearance.varBg"),
@@ -1414,7 +1397,7 @@ function AppearanceSection() {
   };
 
   return (
-    <div style={{ marginBottom: 40 }}>
+    <div {...autosave} style={{ marginBottom: 40 }}>
       <div className="settings-section-title">
         {t("settings.appearance.title")}
       </div>
@@ -1735,9 +1718,8 @@ function AppearanceSection() {
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <Toggle value={tvRemote ?? tvRemoteEnabled} onChange={(value) => {
-            if (tvRemoteSave !== "saving") setTvRemote(value);
-          }} />
+          <Toggle value={tvRemote ?? tvRemoteEnabled} disabled={tvRemoteSave === "saving"}
+            onChange={setTvRemote} />
           <div>
             <div
               style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}
@@ -1753,17 +1735,10 @@ function AppearanceSection() {
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <button className="btn btn-primary" onClick={handleSave} disabled={tvRemoteSave === "saving"}>
-          {t("settings.common.save")}
-        </button>
         {tvRemoteSave === "failed" && (
           <span role="alert">{t("settings.appearance.tvRemoteSaveFailed")}</span>
         )}
-        {saved && (
-          <span style={{ fontSize: 13, color: "#48c774" }}>
-            {t("settings.common.savedCheck")}
-          </span>
-        )}
+        <SettingsSaveStatus status={saved} />
       </div>
     </div>
   );
@@ -1781,15 +1756,14 @@ function LibraryPrivacySection() {
   });
   const [saved, setSaved] = useState(false);
 
-  const handleSave = () => {
-    storage.set(STORAGE_KEYS.LIBRARY_SORT, sort);
-    storage.set(STORAGE_KEYS.HISTORY_ENABLED, historyEnabled ? 1 : 0);
-    window.dispatchEvent(
+  const autosave = useSettingsAutosave({ sort, historyEnabled }, (changed) => {
+    if (changed.has("sort")) storage.set(STORAGE_KEYS.LIBRARY_SORT, sort);
+    if (changed.has("historyEnabled")) storage.set(STORAGE_KEYS.HISTORY_ENABLED, historyEnabled ? 1 : 0);
+    if (changed.has("sort")) window.dispatchEvent(
       new CustomEvent("streambert:library-sort-changed", { detail: sort }),
     );
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+    return reportSettingsSave(setSaved);
+  });
 
   const SORT_OPTIONS = [
     { value: "manual", label: t("settings.library.sortManual") },
@@ -1799,7 +1773,7 @@ function LibraryPrivacySection() {
   ];
 
   return (
-    <div style={{ marginBottom: 40 }}>
+    <div {...autosave} style={{ marginBottom: 40 }}>
       <div className="settings-section-title">
         {t("settings.library.title")}
       </div>
@@ -1866,14 +1840,7 @@ function LibraryPrivacySection() {
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <button className="btn btn-primary" onClick={handleSave}>
-          {t("settings.common.save")}
-        </button>
-        {saved && (
-          <span style={{ fontSize: 13, color: "#48c774" }}>
-            {t("settings.common.savedCheck")}
-          </span>
-        )}
+        <SettingsSaveStatus status={saved} />
       </div>
     </div>
   );
@@ -1886,14 +1853,13 @@ function StartPageSection() {
   );
   const [saved, setSaved] = useState(false);
 
-  const handleSave = () => {
+  const autosave = useSettingsAutosave({ startPage }, () => {
     storage.set(STORAGE_KEYS.START_PAGE, startPage);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+    return reportSettingsSave(setSaved);
+  });
 
   return (
-    <div style={{ marginBottom: 40 }}>
+    <div {...autosave} style={{ marginBottom: 40 }}>
       <div className="settings-section-title">
         {t("settings.startPage.title")}
       </div>
@@ -1924,14 +1890,7 @@ function StartPageSection() {
             { value: "downloads", label: t("settings.startPage.downloads") },
           ]}
         />
-        <button className="btn btn-primary" onClick={handleSave}>
-          {t("settings.common.save")}
-        </button>
-        {saved && (
-          <span style={{ fontSize: 13, color: "#48c774" }}>
-            {t("settings.common.savedCheck")}
-          </span>
-        )}
+        <SettingsSaveStatus status={saved} />
       </div>
     </div>
   );
@@ -2004,18 +1963,17 @@ function TmdbLanguageSection() {
   );
   const [saved, setSaved] = useState(false);
 
-  const handleSave = () => {
+  const autosave = useSettingsAutosave({ lang }, () => {
     storage.set(STORAGE_KEYS.TMDB_LANG, lang);
     // Clear in-memory cache
     clearTmdbCache();
     // Notify App.jsx to re-fetch trending data immediately.
     window.dispatchEvent(new CustomEvent("streambert:tmdb-lang-changed"));
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+    return reportSettingsSave(setSaved);
+  });
 
   return (
-    <div style={{ marginBottom: 40 }}>
+    <div {...autosave} style={{ marginBottom: 40 }}>
       <div className="settings-section-title">
         {t("settings.tmdbLanguage.title")}
       </div>
@@ -2042,14 +2000,7 @@ function TmdbLanguageSection() {
           onChange={(v) => setLang(v)}
           options={TMDB_LANGUAGES}
         />
-        <button className="btn btn-primary" onClick={handleSave}>
-          {t("settings.common.save")}
-        </button>
-        {saved && (
-          <span style={{ fontSize: 13, color: "#48c774" }}>
-            {t("settings.tmdbLanguage.savedCleared")}
-          </span>
-        )}
+        <SettingsSaveStatus status={saved} labelKey="settings.tmdbLanguage.savedCleared" />
       </div>
     </div>
   );
@@ -2071,17 +2022,22 @@ function SubtitleSettingsSection() {
   const [wyzieApiKey, setWyzieApiKey] = useState("");
   const [showWyzieKey, setShowWyzieKey] = useState(false);
   const [wyzieCopied, setWyzieCopied] = useState(false);
-  const [wyzieClearConfirm, setWyzieClearConfirm] = useState(false);
+  const [keysLoaded, setKeysLoaded] = useState(false);
+  const [keysError, setKeysError] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  // Load keys from secure storage
   useEffect(() => {
-    secureStorage.get(STORAGE_KEYS.SUBDL_API_KEY).then((val) => {
-      if (val) setSubdlApiKey(val);
-    });
-    secureStorage.get(STORAGE_KEYS.WYZIE_API_KEY).then((val) => {
-      if (val) setWyzieApiKey(val);
-    });
+    if (!canManageHousehold()) return;
+    let active = true;
+    Promise.all([secureStorage.get(STORAGE_KEYS.SUBDL_API_KEY), secureStorage.get(STORAGE_KEYS.WYZIE_API_KEY)])
+      .then(([subdl, wyzie]) => {
+        if (!active) return;
+        setSubdlApiKey(subdl || "");
+        setWyzieApiKey(wyzie || "");
+        setKeysLoaded(true);
+      })
+      .catch(() => { if (active) setKeysError(true); });
+    return () => { active = false; };
   }, []);
 
   const hasSubdlKey = subdlApiKey.trim().length > 0;
@@ -2094,21 +2050,32 @@ function SubtitleSettingsSection() {
     });
   };
 
-  const handleSave = () => {
-    storage.set(STORAGE_KEYS.SUBTITLE_ENABLED, enabled ? 1 : 0);
-    storage.set(STORAGE_KEYS.SUBTITLE_LANG, lang);
-    if (canManageHousehold()) {
-      secureStorage.set(STORAGE_KEYS.SUBDL_API_KEY, subdlApiKey.trim());
-      secureStorage.set(STORAGE_KEYS.WYZIE_API_KEY, wyzieApiKey.trim());
-    }
-    // refresh playerSettings prop (subtitle lang)
+  const autosave = useSettingsAutosave({ enabled, lang }, (changed) => {
+    if (changed.has("enabled")) storage.set(STORAGE_KEYS.SUBTITLE_ENABLED, enabled ? 1 : 0);
+    if (changed.has("lang")) storage.set(STORAGE_KEYS.SUBTITLE_LANG, lang);
     window.dispatchEvent(new CustomEvent("streambert:player-settings-changed"));
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+    return reportSettingsSave(setSaved);
+  });
+  const saveKeys = useSettingsAutosave({ subdlApiKey, wyzieApiKey }, async (changed, confirm) => {
+    setSaved(null);
+    const fields = {
+      subdlApiKey: [STORAGE_KEYS.SUBDL_API_KEY, subdlApiKey],
+      wyzieApiKey: [STORAGE_KEYS.WYZIE_API_KEY, wyzieApiKey],
+    };
+    const results = await Promise.allSettled([...changed].map(async (field) => {
+      const [key, value] = fields[field];
+      const result = await secureStorage.set(key, value.trim());
+      if (result?.ok !== true) throw new Error("Could not save subtitle key");
+      confirm(field);
+    }));
+    const failed = results.some((result) => result.status === "rejected");
+    setKeysError(failed);
+    if (failed) return false;
+    return reportSettingsSave(setSaved, true);
+  }, keysLoaded && canManageHousehold());
 
   return (
-    <div style={{ marginBottom: 40 }}>
+    <div {...autosave} style={{ marginBottom: 40 }}>
       <div className="settings-section-title">
         {t("settings.subtitles.title")}
       </div>
@@ -2200,7 +2167,7 @@ function SubtitleSettingsSection() {
             />
           </div>
 
-          {canManageHousehold() ? <>
+          {canManageHousehold() ? <fieldset {...saveKeys} disabled={!keysLoaded} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           {/* Wyzie API key */}
           <div style={{ marginBottom: 20 }}>
             <div
@@ -2391,21 +2358,32 @@ function SubtitleSettingsSection() {
               )}
             </div>
           </div>
-          </> : <p>{t("profiles.managed")}</p>}
+          </fieldset> : <p>{t("profiles.managed")}</p>}
         </>
       )}
 
       <div
         style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 8 }}
       >
-        <button className="btn btn-primary" onClick={handleSave}>
-          {t("settings.common.save")}
-        </button>
-        {saved && (
-          <span style={{ fontSize: 13, color: "#4caf50" }}>
-            {t("settings.common.savedCheck")}
-          </span>
-        )}
+        {keysError && <span role="alert">{t("profiles.errors.requestFailed")}</span>}
+        <SettingsSaveStatus status={saved} />
+      </div>
+    </div>
+  );
+}
+
+function SettingsToggleRow({ label, description, value, onChange, disabled }) {
+  return (
+    <div style={{
+      display: "flex", alignItems: "flex-start", gap: 14, padding: "16px 0",
+      borderBottom: "1px solid var(--border)", opacity: disabled ? 0.45 : 1,
+    }}>
+      <Toggle value={value} onChange={onChange} disabled={disabled} title={label} />
+      <div style={{ flex: 1 }}>
+        <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}>{label}</div>
+        <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 3, lineHeight: 1.5 }}>
+          {description}
+        </div>
       </div>
     </div>
   );
@@ -2423,44 +2401,14 @@ function NotificationsSection() {
   });
   const [saved, setSaved] = useState(false);
 
-  const saveSettings = () => {
-    storage.set(STORAGE_KEYS.NOTIFY_DOWNLOAD_COMPLETE, notifyDownload);
-    storage.set(STORAGE_KEYS.NOTIFY_NEW_EPISODE, notifyEpisode);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
-
-  const ToggleRow = ({ label, description, value, onChange }) => (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "flex-start",
-        gap: 14,
-        padding: "16px 0",
-        borderBottom: "1px solid var(--border)",
-      }}
-    >
-      <Toggle value={value} onChange={onChange} />
-      <div style={{ flex: 1 }}>
-        <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}>
-          {label}
-        </div>
-        <div
-          style={{
-            fontSize: 12,
-            color: "var(--text3)",
-            marginTop: 3,
-            lineHeight: 1.5,
-          }}
-        >
-          {description}
-        </div>
-      </div>
-    </div>
-  );
+  const autosave = useSettingsAutosave({ notifyDownload, notifyEpisode }, (changed) => {
+    if (changed.has("notifyDownload")) storage.set(STORAGE_KEYS.NOTIFY_DOWNLOAD_COMPLETE, notifyDownload);
+    if (changed.has("notifyEpisode")) storage.set(STORAGE_KEYS.NOTIFY_NEW_EPISODE, notifyEpisode);
+    return reportSettingsSave(setSaved);
+  });
 
   return (
-    <div style={{ marginBottom: 40 }}>
+    <div {...autosave} style={{ marginBottom: 40 }}>
       <div className="settings-section-title">
         {t("settings.notifications.title")}
       </div>
@@ -2484,13 +2432,13 @@ function NotificationsSection() {
           marginBottom: 20,
         }}
       >
-        <ToggleRow
+        <SettingsToggleRow
           label={t("settings.notifications.downloadLabel")}
           description={t("settings.notifications.downloadDesc")}
           value={notifyDownload}
           onChange={setNotifyDownload}
         />
-        <ToggleRow
+        <SettingsToggleRow
           label={t("settings.notifications.episodeLabel")}
           description={t("settings.notifications.episodeDesc")}
           value={notifyEpisode}
@@ -2499,14 +2447,7 @@ function NotificationsSection() {
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <button className="btn btn-primary" onClick={saveSettings}>
-          {t("settings.common.save")}
-        </button>
-        {saved && (
-          <span style={{ fontSize: 13, color: "#48c774" }}>
-            {t("settings.common.savedCheck")}
-          </span>
-        )}
+        <SettingsSaveStatus status={saved} />
       </div>
     </div>
   );
@@ -2529,51 +2470,19 @@ function DiscordRpcSection() {
   );
   const [saved, setSaved] = useState(false);
 
-  const saveSettings = () => {
-    storage.set(STORAGE_KEYS.DISCORD_RPC_ENABLED, enabled);
-    storage.set(STORAGE_KEYS.DISCORD_RPC_SHOW_COVER, showCover);
-    storage.set(STORAGE_KEYS.DISCORD_RPC_SHOW_TIMESTAMP, showTimestamp);
-    storage.set(STORAGE_KEYS.DISCORD_RPC_SHOW_BUTTON, showButton);
+  const autosave = useSettingsAutosave({ enabled, showCover, showTimestamp, showButton }, (changed) => {
+    if (changed.has("enabled")) storage.set(STORAGE_KEYS.DISCORD_RPC_ENABLED, enabled);
+    if (changed.has("showCover")) storage.set(STORAGE_KEYS.DISCORD_RPC_SHOW_COVER, showCover);
+    if (changed.has("showTimestamp")) storage.set(STORAGE_KEYS.DISCORD_RPC_SHOW_TIMESTAMP, showTimestamp);
+    if (changed.has("showButton")) storage.set(STORAGE_KEYS.DISCORD_RPC_SHOW_BUTTON, showButton);
     window.dispatchEvent(
       new CustomEvent("streambert:discord-rpc-settings-changed"),
     );
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
-
-  const ToggleRow = ({ label, description, value, onChange, disabled }) => (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "flex-start",
-        gap: 14,
-        padding: "16px 0",
-        borderBottom: "1px solid var(--border)",
-        opacity: disabled ? 0.45 : 1,
-        pointerEvents: disabled ? "none" : "auto",
-      }}
-    >
-      <Toggle value={value} onChange={onChange} />
-      <div style={{ flex: 1 }}>
-        <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}>
-          {label}
-        </div>
-        <div
-          style={{
-            fontSize: 12,
-            color: "var(--text3)",
-            marginTop: 3,
-            lineHeight: 1.5,
-          }}
-        >
-          {description}
-        </div>
-      </div>
-    </div>
-  );
+    return reportSettingsSave(setSaved);
+  });
 
   return (
-    <div style={{ marginBottom: 40 }}>
+    <div {...autosave} style={{ marginBottom: 40 }}>
       <div className="settings-section-title">
         {t("settings.discord.title")}
       </div>
@@ -2597,27 +2506,27 @@ function DiscordRpcSection() {
           marginBottom: 20,
         }}
       >
-        <ToggleRow
+        <SettingsToggleRow
           label={t("settings.discord.enableLabel")}
           description={t("settings.discord.enableDesc")}
           value={enabled}
           onChange={setEnabledState}
         />
-        <ToggleRow
+        <SettingsToggleRow
           label={t("settings.discord.coverLabel")}
           description={t("settings.discord.coverDesc")}
           value={showCover}
           onChange={setShowCover}
           disabled={!enabled}
         />
-        <ToggleRow
+        <SettingsToggleRow
           label={t("settings.discord.timeLabel")}
           description={t("settings.discord.timeDesc")}
           value={showTimestamp}
           onChange={setShowTimestamp}
           disabled={!enabled}
         />
-        <ToggleRow
+        <SettingsToggleRow
           label={t("settings.discord.buttonLabel")}
           description={t("settings.discord.buttonDesc")}
           value={showButton}
@@ -2627,14 +2536,7 @@ function DiscordRpcSection() {
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <button className="btn btn-primary" onClick={saveSettings}>
-          {t("settings.common.save")}
-        </button>
-        {saved && (
-          <span style={{ fontSize: 13, color: "#48c774" }}>
-            {t("settings.common.savedCheck")}
-          </span>
-        )}
+        <SettingsSaveStatus status={saved} />
       </div>
     </div>
   );
@@ -3470,31 +3372,48 @@ function DownloadCleanupSettings({ readOnly }) {
   const [limit, setLimit] = useState(storedLimit || 100);
   const [feedback, setFeedback] = useState(null);
 
-  async function save(event) {
-    event.preventDefault();
-    storage.set("downloadCleanupDays", daysOn ? Number(days) : 0);
-    storage.set("downloadSpaceLimitGb", limitOn ? Number(limit) : 0);
-    const saved = await window.electron.flushStorage();
-    setFeedback(saved ? "settings.common.savedCheck" : "profiles.errors.requestFailed");
+  const cleanupDays = daysOn ? Number(days) : 0;
+  const spaceLimit = limitOn ? Number(limit) : 0;
+  const daysInvalid = daysOn && (!Number.isInteger(cleanupDays) || cleanupDays < 1 || cleanupDays > 90);
+  const limitInvalid = limitOn && (!Number.isInteger(spaceLimit) || spaceLimit < 1 || spaceLimit > 100000);
+  async function saveLimit(key, value) {
+    storage.set(key, value);
+    try {
+      const saved = await window.electron.flushStorage();
+      setFeedback(saved ? "settings.common.savedCheck" : "profiles.errors.requestFailed");
+      return saved;
+    } catch {
+      setFeedback("profiles.errors.requestFailed");
+      return false;
+    }
   }
+  const daysAutosave = useSettingsAutosave({ cleanupDays },
+    () => daysInvalid ? false : saveLimit("downloadCleanupDays", cleanupDays), !readOnly);
+  const spaceAutosave = useSettingsAutosave({ spaceLimit },
+    () => limitInvalid ? false : saveLimit("downloadSpaceLimitGb", spaceLimit), !readOnly);
 
-  return <form className="profile-cleanup" onSubmit={save}>
+  return <div className="profile-cleanup">
     <h2 className="settings-section-title">{t("profiles.downloads.cleanup")}</h2>
     <p>{t("profiles.downloads.help")}</p>
     {readOnly && <p>{t("profiles.managed")}</p>}
-    <div className="profile-toggle"><span>{t("profiles.downloads.days", { count: Number(days) })}</span>
-      <Toggle value={daysOn} disabled={readOnly} title={t("profiles.downloads.days", { count: Number(days) })} onChange={setDaysOn} /></div>
-    <input className="apikey-input" type="number" min="1" max="90" value={days} required
-      aria-label={t("profiles.downloads.dayUnits")} disabled={readOnly || !daysOn} onChange={(event) => setDays(event.target.value)} />
-    <div className="profile-toggle"><span>{t("profiles.downloads.limit")}</span>
-      <Toggle value={limitOn} disabled={readOnly} title={t("profiles.downloads.limit")} onChange={setLimitOn} /></div>
-    <input className="apikey-input" type="number" min="1" max="100000" value={limit} required
-      aria-label={t("profiles.downloads.gbUnits")} disabled={readOnly || !limitOn} onChange={(event) => setLimit(event.target.value)} />
-    {!readOnly && <div className="profile-actions">
-      <button className="btn btn-primary" type="submit">{t("settings.common.save")}</button>
-      {feedback && <span role="status">{t(feedback)}</span>}
-    </div>}
-  </form>;
+    <div {...daysAutosave}>
+      <div className="profile-toggle"><span>{t("profiles.downloads.days", { count: Number(days) })}</span>
+        <Toggle value={daysOn} disabled={readOnly} title={t("profiles.downloads.days", { count: Number(days) })} onChange={setDaysOn} /></div>
+      <input className="apikey-input" type="number" min="1" max="90" value={days} required
+        aria-label={t("profiles.downloads.dayUnits")} aria-invalid={daysInvalid}
+        disabled={readOnly || !daysOn} onChange={(event) => setDays(event.target.value)} />
+    </div>
+    <div {...spaceAutosave}>
+      <div className="profile-toggle"><span>{t("profiles.downloads.limit")}</span>
+        <Toggle value={limitOn} disabled={readOnly} title={t("profiles.downloads.limit")} onChange={setLimitOn} /></div>
+      <input className="apikey-input" type="number" min="1" max="100000" value={limit} required
+        aria-label={t("profiles.downloads.gbUnits")} aria-invalid={limitInvalid}
+        disabled={readOnly || !limitOn} onChange={(event) => setLimit(event.target.value)} />
+    </div>
+    {!readOnly && (daysInvalid || limitInvalid
+      ? <span role="alert">{t("profiles.downloads.invalidLimit")}</span>
+      : feedback && <span role="status">{t(feedback)}</span>)}
+  </div>;
 }
 
 export default function SettingsPage({
@@ -3509,6 +3428,7 @@ export default function SettingsPage({
   const [downloadPath, setDownloadPath] = useState(
     () => storage.get(STORAGE_KEYS.DOWNLOAD_PATH) || "",
   );
+  const [pathSaved, setPathSaved] = useState(false);
   const [watchedThreshold, setWatchedThreshold] = useState(
     () => storage.get(STORAGE_KEYS.WATCHED_THRESHOLD) ?? 20,
   );
@@ -3537,6 +3457,8 @@ export default function SettingsPage({
   });
   const selectTab = (id) => {
     if (!tabs.some((tab) => tab.id === id)) return;
+    const active = document.activeElement;
+    if (id !== tab && active?.closest("[data-settings-tab]")) active.blur();
     setTab(id);
     storage.set(STORAGE_KEYS.SETTINGS_TAB, id);
   };
@@ -3595,16 +3517,14 @@ export default function SettingsPage({
   });
   const [ageSaved, setAgeSaved] = useState(false);
 
-  const saveAgeSettings = () => {
-    storage.set(STORAGE_KEYS.RATING_COUNTRY, ratingCountry);
-    if (ageLimit === "" || ageLimit === null) {
-      storage.remove(STORAGE_KEYS.AGE_LIMIT);
-    } else {
-      storage.set(STORAGE_KEYS.AGE_LIMIT, Number(ageLimit));
+  const ageAutosave = useSettingsAutosave({ ratingCountry, ageLimit }, (changed) => {
+    if (changed.has("ratingCountry")) storage.set(STORAGE_KEYS.RATING_COUNTRY, ratingCountry);
+    if (changed.has("ageLimit")) {
+      if (ageLimit === "" || ageLimit === null) storage.remove(STORAGE_KEYS.AGE_LIMIT);
+      else storage.set(STORAGE_KEYS.AGE_LIMIT, Number(ageLimit));
     }
-    setAgeSaved(true);
-    setTimeout(() => setAgeSaved(false), 2000);
-  };
+    return reportSettingsSave(setAgeSaved);
+  }, household);
 
   // Invidious
   const [invidiousBase, setInvidiousBase] = useState(
@@ -3649,13 +3569,11 @@ export default function SettingsPage({
     }
   };
 
-  const saveInvidiousBase = () => {
-    const clean = (invidiousBase || "").trim().replace(/\/$/, "");
-    storage.set(STORAGE_KEYS.INVIDIOUS_BASE, clean || DEFAULT_INVIDIOUS_BASE);
-    setInvidiousBase(clean || DEFAULT_INVIDIOUS_BASE);
-    setInvidiousSaved(true);
-    setTimeout(() => setInvidiousSaved(false), 2000);
-  };
+  const normalizedInvidiousBase = invidiousBase.trim().replace(/\/$/, "") || DEFAULT_INVIDIOUS_BASE;
+  const invidiousAutosave = useSettingsAutosave({ normalizedInvidiousBase }, () => {
+    storage.set(STORAGE_KEYS.INVIDIOUS_BASE, normalizedInvidiousBase);
+    return reportSettingsSave(setInvidiousSaved);
+  }, household);
 
   // Storage sizes - null = loading, -1 = unavailable, ≥0 = real value
   const [sizes, setSizes] = useState({ cache: null, downloads: null });
@@ -3685,29 +3603,19 @@ export default function SettingsPage({
   const pickFolder = async () => {
     if (!isElectron) return;
     const folder = await window.electron.pickFolder();
-    if (folder) {
-      setDownloadPath(folder);
-      storage.set(STORAGE_KEYS.DOWNLOAD_PATH, folder);
-      flash();
-    }
+    if (folder) setDownloadPath(folder);
   };
 
-  const handleSavePath = () => {
+  const pathAutosave = useSettingsAutosave({ downloadPath }, () => {
     storage.set(STORAGE_KEYS.DOWNLOAD_PATH, downloadPath);
-    flash();
-  };
+    return reportSettingsSave(setPathSaved);
+  }, !isWebBuild());
 
-  const handleSaveThreshold = () => {
-    const val = Math.max(1, Math.min(300, Number(watchedThreshold) || 20));
-    setWatchedThreshold(val);
-    storage.set(STORAGE_KEYS.WATCHED_THRESHOLD, val);
-    flash();
-  };
-
-  const flash = () => {
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+  const threshold = Math.max(1, Math.min(300, Number(watchedThreshold) || 20));
+  const thresholdAutosave = useSettingsAutosave({ threshold }, () => {
+    storage.set(STORAGE_KEYS.WATCHED_THRESHOLD, threshold);
+    return reportSettingsSave(setSaved);
+  });
 
   // ── Clean handlers ─────────────────────────────────────────────────────────
 
@@ -3920,7 +3828,7 @@ export default function SettingsPage({
           <div ref={secPlayback} style={{ scrollMarginTop: 80 }}>
 
             {/* Invidious */}
-            <div style={{ marginBottom: 40 }}>
+            <div {...invidiousAutosave} style={{ marginBottom: 40 }}>
               <div className="settings-section-title">
                 {t("settings.playback.invidiousTitle")}
               </div>
@@ -3955,6 +3863,7 @@ export default function SettingsPage({
                   placeholder={DEFAULT_INVIDIOUS_BASE}
                   value={invidiousBase}
                   readOnly={!household}
+                  onBlur={() => setInvidiousBase(normalizedInvidiousBase)}
                   onChange={(e) => {
                     setInvidiousBase(e.target.value);
                     setInvidiousStatus(null);
@@ -3969,9 +3878,6 @@ export default function SettingsPage({
                   {invidiousChecking
                     ? t("settings.playback.checking")
                     : t("settings.playback.check")}
-                </button>
-                <button className="btn btn-primary" onClick={saveInvidiousBase} disabled={!household}>
-                  {t("settings.common.save")}
                 </button>
               </div>
               {!household && <p>{t("profiles.managed")}</p>}
@@ -4009,17 +3915,13 @@ export default function SettingsPage({
                 </div>
               )}
 
-              {invidiousSaved && (
-                <div style={{ marginTop: 10, fontSize: 13, color: "#48c774" }}>
-                  {t("settings.common.savedCheck")}
-                </div>
-              )}
+              <SettingsSaveStatus status={invidiousSaved} />
             </div>
 
             <Divider />
 
             {/* Auto-Watched Threshold */}
-            <div style={{ marginBottom: 40 }}>
+            <div {...thresholdAutosave} style={{ marginBottom: 40 }}>
               <div className="settings-section-title">
                 {t("settings.playback.thresholdTitle")}
               </div>
@@ -4055,20 +3957,14 @@ export default function SettingsPage({
                     style={{ width: 90, marginBottom: 0 }}
                     value={watchedThreshold}
                     onChange={(e) => setWatchedThreshold(e.target.value)}
+                    onBlur={() => setWatchedThreshold(threshold)}
                   />
                   <span style={{ fontSize: 14, color: "var(--text2)" }}>
                     {t("settings.playback.seconds")}
                   </span>
                 </div>
-                <button className="btn btn-primary" onClick={handleSaveThreshold}>
-                  {t("settings.common.save")}
-                </button>
               </div>
-              {saved && (
-                <div style={{ marginTop: 10, fontSize: 13, color: "#48c774" }}>
-                  {t("settings.common.savedCheck")}
-                </div>
-              )}
+              <SettingsSaveStatus status={saved} />
             </div>
 
             <Divider />
@@ -4367,7 +4263,7 @@ export default function SettingsPage({
         <div role="tabpanel" id="settings-panel-library" aria-labelledby="settings-tab-library" data-settings-tab="library" hidden={tab !== "library"}>
           {!kids && <><div ref={secContent} style={{ scrollMarginTop: 80 }}>
 
-            <div style={{ marginBottom: 40 }}>
+            <div {...ageAutosave} style={{ marginBottom: 40 }}>
               <div className="settings-section-title">
                 {t("settings.content.ageTitle")}
               </div>
@@ -4432,14 +4328,7 @@ export default function SettingsPage({
                 </div>
 
                 <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                  <button className="btn btn-primary" onClick={saveAgeSettings}>
-                    {t("settings.common.save")}
-                  </button>
-                  {ageSaved && (
-                    <span style={{ fontSize: 13, color: "#48c774" }}>
-                      {t("settings.common.savedCheck")}
-                    </span>
-                  )}
+                  <SettingsSaveStatus status={ageSaved} />
                 </div>
               </div>
             </div>
@@ -4453,7 +4342,7 @@ export default function SettingsPage({
         {!kids && <div role="tabpanel" id="settings-panel-downloads" aria-labelledby="settings-tab-downloads" data-settings-tab="downloads" hidden={tab !== "downloads"}>
           <div ref={secDownloads} style={{ scrollMarginTop: 80 }}>
 
-            <div style={{ marginBottom: 40 }}>
+            <div {...pathAutosave} style={{ marginBottom: 40 }}>
               <div className="settings-section-title">
                 {t("settings.downloads.folderTitle")}
               </div>
@@ -4488,15 +4377,8 @@ export default function SettingsPage({
                     {t("settings.downloads.browse")}
                   </button>
                 )}
-                <button className="btn btn-primary" onClick={handleSavePath}>
-                  {t("settings.common.save")}
-                </button>
               </div>
-              {saved && (
-                <div style={{ marginTop: 10, fontSize: 13, color: "#4caf50" }}>
-                  {t("settings.common.savedCheck")}
-                </div>
-              )}
+              <SettingsSaveStatus status={pathSaved} />
               {!downloadPath && (
                 <div style={{ marginTop: 10, fontSize: 13, color: "var(--red)" }}>
                   {t("settings.downloads.noFolder")}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULT_SOURCES, buildSourceUrl, loadingFieldsEqual, loadSources, resetStatusOnEdit } from "../src/shared/sources.js";
-import { applyTestResult, mergeSavedResults, rowHasLoadingEdits, storeTestResult, testAllSummary } from "../src/utils/sourceList.js";
+import { applyTestResult, planSourceEdits, rowHasLoadingEdits, storeTestResult, testAllSummary } from "../src/utils/sourceList.js";
 
 const find = (id) => DEFAULT_SOURCES.find((source) => source.id === id);
 const vidfast = find("vidfast");
@@ -51,12 +51,26 @@ test("test completion updates only the stored result for matching loading fields
   }
 });
 
-test("Save keeps newer matching results and the draft structure", () => {
-  const stored = [applyTestResult(vidfast, { movie: { status: "works" } }, 20), find("vidy")];
-  const draft = [{ ...vidfast, label: "Renamed", enabled: false }];
-  assert.deepEqual(mergeSavedResults(draft, stored), [{ ...draft[0], web: stored[0].web }]);
-  const changed = [{ ...draft[0], movieUrl: "https://example.com/{id}" }];
-  assert.deepEqual(mergeSavedResults(changed, stored), changed);
+test("source autosave preserves remote edits and saves valid rows alongside invalid drafts", () => {
+  const second = find("vidy");
+  const remote = {
+    ...applyTestResult(vidfast, { movie: { status: "works" } }, 20),
+    label: "Renamed remotely",
+  };
+  const baseline = [{ rowKey: 1, source: vidfast }, { rowKey: 2, source: second }];
+  const draft = [
+    { ...second, rowKey: 2, enabled: false },
+    { ...vidfast, rowKey: 1, movieUrl: "invalid" },
+  ];
+  const first = planSourceEdits(baseline, draft, [remote, second]);
+  assert.deepEqual(first.errors, [{ rowKey: 1, field: "movieUrl", message: "invalidUrl" }]);
+  assert.deepEqual(first.list, [{ ...second, enabled: false }, remote]);
+  const corrected = planSourceEdits(first.rows, [
+    draft[0], { ...draft[1], movieUrl: "https://example.com/{id}" },
+  ], first.list);
+  assert.deepEqual(corrected.errors, []);
+  assert.equal(corrected.list[1].web.movie, "untested");
+  assert.equal(corrected.list[1].label, "Renamed remotely");
 });
 
 test("Test all counts sources and reports request errors as failed", () => {
