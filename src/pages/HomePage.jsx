@@ -10,6 +10,8 @@ import { storage } from "../utils/storage";
 import { loadHomeLayout, loadHomeViewMode } from "../utils/homeLayout";
 import { filterNewEpisodes, loadLatestEpisodes, recentShowIds, upNextEpisodes } from "../utils/newEpisodes";
 import { loadRecommendedAnime, loadTrendingAnime } from "../utils/animeRows";
+import { getContinueWatching, removedTitles } from "../utils/continueWatching";
+import { useContinueRemoval } from "../utils/useContinueRemoval";
 
 /**
  * Extract up to `count` unique, recently watched items from the user's
@@ -43,6 +45,7 @@ export default function HomePage({
   progress,
   inProgress,
   onRemoveContinue,
+  onRestoreContinue,
   offline,
   onRetry,
   watched,
@@ -68,9 +71,18 @@ export default function HomePage({
 
   const [viewMode] = useState(() => loadHomeViewMode());
 
+  // Shows followed for new episodes. Removing a show from Continue Watching
+  // doesn't change this list (it would reload the row and the Up next cards
+  // on every remove and Undo); removed shows are left out when shown instead.
+  const followed = useMemo(() => getContinueWatching(history || [], progress, watched), [history, progress, watched]);
   const showIds = useMemo(
-    () => recentShowIds({ continueWatching: inProgress, saved, history, progress, watched }).join(","),
-    [inProgress, saved, history, progress, watched],
+    () => recentShowIds({ continueWatching: followed, saved, history, progress, watched }).join(","),
+    [followed, saved, history, progress, watched],
+  );
+  // Shows removed from Continue Watching and not played since
+  const removedShows = useMemo(
+    () => removedTitles(history || [], progress, watched, continueDismissed),
+    [history, progress, watched, continueDismissed],
   );
   // Finished a show's episode and the next one is out: an "Up next" card
   const upNext = useMemo(
@@ -82,10 +94,15 @@ export default function HomePage({
     () => [...inProgress, ...upNext].sort((a, b) => (b.watchedAt || 0) - (a.watchedAt || 0)),
     [inProgress, upNext],
   );
-  // An episode shown as Up next isn't repeated in New Episodes
+  const { rows: continueRows, remove: removeContinue, restore: restoreContinue } =
+    useContinueRemoval(continueItems, onRemoveContinue, onRestoreContinue);
+  // An episode shown as Up next isn't repeated in New Episodes, and a show
+  // removed from Continue Watching isn't suggested there either (its next
+  // episode would only move one row down)
   const newEpisodes = useMemo(
-    () => filterNewEpisodes(latestEpisodes, continueItems, watched),
-    [latestEpisodes, continueItems, watched],
+    () => filterNewEpisodes(latestEpisodes, continueItems, watched)
+      .filter((item) => !removedShows.has(`tv_${item.id}`)),
+    [latestEpisodes, continueItems, watched, removedShows],
   );
 
   // All items for batch ratings fetch
@@ -383,12 +400,12 @@ export default function HomePage({
         if (!rowVisible[id]) return null;
 
         if (id === "continue") {
-          if (continueItems.length === 0) return null;
+          if (continueRows.length === 0) return null;
           return (
             <div key="continue" className="section">
               <div className="section-title">{t("home.rows.continue")}</div>
               <div className="cards-grid">
-                {continueItems.map((item) => {
+                {continueRows.map((item) => {
                   const pk = item._pk;
                   const r = getRating(item);
                   const restr = itemRestricted(item);
@@ -397,7 +414,8 @@ export default function HomePage({
                       key={`${item.media_type}_${item.id}`}
                       item={item}
                       onClick={() => onSelect({ ...item, autoPlay: true })}
-                      onRemove={onRemoveContinue ? () => onRemoveContinue(item) : undefined}
+                      onRemove={removeContinue ? () => removeContinue(item) : undefined}
+                      onRestore={item.removed && restoreContinue ? () => restoreContinue(item) : undefined}
                       progress={progress[pk] || 0}
                       watched={watched}
                       onMarkWatched={onMarkWatched}

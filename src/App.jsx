@@ -41,7 +41,7 @@ import { useTvRemoteMode } from "./utils/tvRemoteMode";
 import { useKeyboardNav } from "./utils/useKeyboardNav";
 import { installAndroidBack, isAndroidApp } from "./web/androidApp";
 import { isSameDestination } from "./utils/navigation";
-import { FINISHED_PERCENT, continueKey, getContinueWatching, withFinishedProgress } from "./utils/continueWatching";
+import { FINISHED_PERCENT, continueKey, getContinueWatching, removalMark, staleRemovals, withFinishedProgress } from "./utils/continueWatching";
 import { enableDragScroll } from "./utils/dragScroll";
 
 // Lazy-loaded pages: each chunk is only downloaded when the user first visits
@@ -1091,18 +1091,21 @@ export default function App() {
 
   // Remove a title from Continue Watching (history and progress are kept; it
   // comes back once it is played again). Merged per title, like the Watchlist.
-  const setContinueRemoved = useCallback((key, when) => {
-    storage.mergeEntries({ continueDismissed: { [key]: when } });
+  // The page keeps a "Removed · Undo" card in its place (useContinueRemoval).
+  const removeFromContinue = useCallback((item) => {
+    const history = storage.get("history") || [];
+    const key = continueKey(item);
+    const current = storage.get("continueDismissed") || {};
+    // Removals that no longer hide anything go in the same update
+    const stale = staleRemovals(history, storage.get("progress") || {}, storage.get("watched") || {}, current);
+    delete stale[key];
+    storage.mergeEntries({ continueDismissed: { ...stale, [key]: removalMark(item, history) } });
     setContinueDismissed(storage.get("continueDismissed") || {});
   }, []);
-  const removeFromContinue = useCallback((item) => {
-    const key = continueKey(item);
-    setContinueRemoved(key, Date.now());
-    showToast(i18n.t("app.toast.removedFromContinue"), {
-      label: i18n.t("app.toast.undo"),
-      onClick: () => setContinueRemoved(key, null),
-    });
-  }, [setContinueRemoved, showToast]);
+  const restoreToContinue = useCallback((item) => {
+    storage.mergeEntries({ continueDismissed: { [continueKey(item)]: null } });
+    setContinueDismissed(storage.get("continueDismissed") || {});
+  }, []);
 
   // Memoized, avoids re-mapping on every download-progress event
   const savedList = useMemo(() => {
@@ -1204,6 +1207,7 @@ export default function App() {
                 progress={progress}
                 inProgress={inProgress}
                 onRemoveContinue={removeFromContinue}
+                onRestoreContinue={restoreToContinue}
                 continueDismissed={continueDismissed}
                 offline={offline}
                 onRetry={retryHome}
@@ -1272,6 +1276,7 @@ export default function App() {
                 history={history}
                 inProgress={inProgress}
                 onRemoveContinue={removeFromContinue}
+                onRestoreContinue={restoreToContinue}
                 saved={savedList}
                 completed={completed}
                 onLibraryAction={updateWatchlist}

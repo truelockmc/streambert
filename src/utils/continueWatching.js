@@ -37,8 +37,76 @@ const STARTED_PERCENT = 0;
 // or show, not one episode.
 export const continueKey = (item) => `${item.media_type === "tv" ? "tv" : "movie"}_${item.id}`;
 
-// `dismissed` maps continueKey -> when the user removed it from Continue
-// Watching. A removed title comes back once it is played again after that.
+// `dismissed` maps continueKey -> the time of the title's last watch when the
+// user removed it from Continue Watching. A history entry from then or before
+// stays hidden; playing the title again (a newer entry) brings it back.
+// Storing the last watch (not the removal time) means only history times are
+// compared, so a device whose clock is a little behind can still bring it back.
+export const isRemovedFromContinue = (item, dismissed) => {
+  const removedAt = dismissed?.[continueKey(item)];
+  return !!removedAt && (item.watchedAt || 0) <= removedAt;
+};
+
+// The value to store when removing `item`: the newest watch of that title in
+// `history` (at least 1, so it is truthy even for entries without a time).
+export function removalMark(item, history = []) {
+  const key = continueKey(item);
+  let latest = item.watchedAt || 0;
+  for (const entry of history) {
+    if (continueKey(entry) === key) latest = Math.max(latest, entry.watchedAt || 0);
+  }
+  return Math.max(latest, 1);
+}
+
+// Titles still removed from Continue Watching: their latest real watch
+// (started or finished, not only opened) is from before the removal.
+export function removedTitles(history, progress, watched, dismissed = {}) {
+  const out = new Set();
+  if (!dismissed || Object.keys(dismissed).length === 0) return out;
+  const seen = new Set();
+  for (const item of history) {
+    const key = progressKey(item);
+    const title = continueKey(item);
+    if (!key || seen.has(title)) continue;
+    if (!isFinished(key, watched, progress) && !wasStarted(progress[key])) continue;
+    seen.add(title);
+    if (isRemovedFromContinue(item, dismissed)) out.add(title);
+  }
+  return out;
+}
+
+// Removals that no longer hide anything (played again since, or gone from
+// history), as { key: null } entries to merge away.
+export function staleRemovals(history, progress, watched, dismissed = {}) {
+  const active = removedTitles(history, progress, watched, dismissed);
+  return Object.fromEntries(Object.keys(dismissed || {}).filter((key) => !active.has(key)).map((key) => [key, null]));
+}
+
+// The progress key of a history entry, or null for an episode without one.
+function progressKey(item) {
+  if (item.media_type !== "tv") return `movie_${item.id}`;
+  if (item.season == null || item.episode == null) return null;
+  return `tv_${item.id}_s${item.season}e${item.episode}`;
+}
+
+// Continue Watching items plus a placeholder for each title removed while
+// the page is open (`removed`, oldest first), in the place it had (newest
+// watch first), so it can be restored in place. Titles back in the list
+// (restored or played again) get no placeholder.
+export function withRemovedPlaceholders(items, removed = []) {
+  if (!removed.length) return items;
+  const present = new Set(items.map(continueKey));
+  const out = [...items];
+  for (const item of removed) {
+    const key = continueKey(item);
+    if (present.has(key)) continue;
+    present.add(key);
+    const at = out.findIndex((other) => (other.watchedAt || 0) < (item.watchedAt || 0));
+    out.splice(at === -1 ? out.length : at, 0, { ...item, removed: true });
+  }
+  return out;
+}
+
 export function getContinueWatching(history, progress, watched, dismissed = {}) {
   const shows = new Set();
   const items = [];
@@ -49,8 +117,7 @@ export function getContinueWatching(history, progress, watched, dismissed = {}) 
       if (item.season == null || item.episode == null || shows.has(item.id)) continue;
       key = `tv_${item.id}_s${item.season}e${item.episode}`;
     }
-    const removedAt = dismissed[continueKey(item)];
-    if (removedAt && (item.watchedAt || 0) <= removedAt) {
+    if (isRemovedFromContinue(item, dismissed)) {
       // Older episodes of a removed show don't take its place either
       if (isShow) shows.add(item.id);
       continue;

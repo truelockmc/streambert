@@ -5,11 +5,13 @@ import { imgUrl } from "../utils/api";
 import { EyeIcon, WatchedIcon } from "../components/Icons";
 import { useRatings, getRatingForItem } from "../utils/useRatings";
 import { isRestricted } from "../utils/ageRating";
+import { useContinueRemoval } from "../utils/useContinueRemoval";
 
 export default function LibraryPage({
   history,
   inProgress,
   onRemoveContinue,
+  onRestoreContinue,
   saved,
   completed,
   sort,
@@ -22,6 +24,8 @@ export default function LibraryPage({
   onRemoveHistory,
 }) {
   const { t, i18n } = useTranslation();
+  const { rows: continueRows, remove: removeContinue, restore: restoreContinue } =
+    useContinueRemoval(inProgress, onRemoveContinue, onRestoreContinue);
   const completedItems = useMemo(() => Object.values(completed).reverse(), [completed]);
   const allItems = useMemo(() => [...inProgress, ...saved, ...completedItems], [inProgress, saved, completedItems]);
   const { ratingsMap, ageLimitSetting } = useRatings(allItems);
@@ -42,11 +46,11 @@ export default function LibraryPage({
         <div className="library-sub">{t("library.subtitle")}</div>
       </div>
 
-      {inProgress.length > 0 && (
+      {continueRows.length > 0 && (
         <div className="library-section">
           <div className="library-section-title">{t("library.continueWatching")}</div>
           <div className="cards-grid">
-            {inProgress.map((item) => {
+            {continueRows.map((item) => {
               const pk = item._pk;
               const r = getRating(item);
               const restr = itemRestricted(item);
@@ -55,7 +59,8 @@ export default function LibraryPage({
                   key={pk}
                   item={item}
                   onClick={() => onSelect({ ...item, autoPlay: true })}
-                  onRemove={onRemoveContinue ? () => onRemoveContinue(item) : undefined}
+                  onRemove={removeContinue ? () => removeContinue(item) : undefined}
+                  onRestore={item.removed && restoreContinue ? () => restoreContinue(item) : undefined}
                   progress={progress[pk] || 0}
                   watched={watched}
                   onMarkWatched={onMarkWatched}

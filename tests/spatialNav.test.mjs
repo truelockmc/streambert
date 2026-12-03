@@ -107,3 +107,38 @@ test("isTextField: OK focuses fields you type into and clicks every other input"
   assert.equal(isTextField({ tagName: "SELECT" }), false);
   assert.equal(isTextField(null), false);
 });
+
+test("a card's inner control (remove button) is reached only with Up from its card", async (t) => {
+  const left = new FakeElement("card", { left: 200, top: 300, width: 160, height: 280 });
+  const right = new FakeElement("next card", { left: 376, top: 300, width: 160, height: 280 });
+  const above = new FakeElement("row above", { left: 200, top: 0, width: 160, height: 200 });
+  const remove = new FakeElement("remove", { left: 329, top: 305, width: 26, height: 26 });
+  const nextRemove = new FakeElement("next remove", { left: 505, top: 305, width: 26, height: 26 });
+  const FOCUSABLE = new Set([left, right, above]);
+  for (const [button, card] of [[remove, left], [nextRemove, right]]) {
+    button.matches = (selector) => selector === "[data-gamepad-inner]";
+    button.parentElement = { closest: () => card };
+    card.querySelectorAll = (selector) => (selector === "[data-gamepad-inner]" ? [button] : []);
+  }
+  for (const el of FOCUSABLE) el.matches ??= () => false;
+  installDom(t, [above, left, remove, right, nextRemove]);
+  const nav = await import("../src/utils/gamepadSpatialNav.js?inner");
+
+  nav.setGamepadFocus(above);
+  nav.moveGamepadFocus("down");
+  assert.equal(nav.getGamepadFocus(), left, "Down into the row lands on the card, not its button");
+  nav.moveGamepadFocus("right");
+  assert.equal(nav.getGamepadFocus(), right, "Right moves card to card");
+  nav.moveGamepadFocus("left");
+  nav.moveGamepadFocus("up");
+  assert.equal(nav.getGamepadFocus(), remove, "Up from a card reaches its button");
+  nav.moveGamepadFocus("down");
+  assert.equal(nav.getGamepadFocus(), left, "Down goes back to the card");
+  nav.moveGamepadFocus("up");
+  nav.moveGamepadFocus("right");
+  assert.equal(nav.getGamepadFocus(), right, "from the button, Right moves on as if from the card");
+  nav.moveGamepadFocus("left");
+  nav.moveGamepadFocus("up");
+  nav.moveGamepadFocus("up");
+  assert.equal(nav.getGamepadFocus(), above, "and Up leaves the row");
+});

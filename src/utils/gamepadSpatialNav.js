@@ -5,7 +5,10 @@
 //
 // Add `data-gamepad-ignore` to any container to exclude it (and everything
 // inside it) from navigation. Add `data-gamepad-close` to a modal's
-// close/cancel button so the B button can find it reliably.
+// close/cancel button so the B button can find it reliably. Add
+// `data-gamepad-inner` to a control inside a card (e.g. a remove button): it is
+// reached only with Up from that card, so moving into or along a row of cards
+// lands on the cards, never on their inner controls.
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -20,6 +23,8 @@ const FOCUSABLE_SELECTOR = [
 ].join(",");
 
 const FOCUS_CLASS = "gamepad-focused";
+const INNER_SELECTOR = "[data-gamepad-inner]";
+const isInner = (el) => !!el.matches?.(INNER_SELECTOR);
 
 let currentEl = null;
 
@@ -86,7 +91,7 @@ function getCandidates() {
   const seen = new Set();
   const out = [];
   for (const el of semantic) {
-    if (!isVisible(el) || seen.has(el)) continue;
+    if (isInner(el) || !isVisible(el) || seen.has(el)) continue;
     seen.add(el);
     out.push(el);
   }
@@ -228,7 +233,25 @@ export function moveGamepadFocus(direction) {
   const candidates = getCandidates();
   if (candidates.length === 0) return;
 
-  const from = getGamepadFocus();
+  let from = getGamepadFocus();
+  // On a card's inner control: Down goes back to the card; the other
+  // directions move on as if from the card itself
+  if (from && isInner(from)) {
+    const owner = from.parentElement?.closest(FOCUSABLE_SELECTOR);
+    if (owner && candidates.includes(owner)) {
+      if (direction === "down") {
+        setGamepadFocus(owner);
+        return;
+      }
+      from = owner;
+    }
+  } else if (from && direction === "up" && candidates.includes(from)) {
+    const inner = innerControlOf(from);
+    if (inner) {
+      setGamepadFocus(inner, { scroll: false });
+      return;
+    }
+  }
   if (!from || !candidates.includes(from)) {
     setGamepadFocus(pickInitial(candidates));
     return;
@@ -240,6 +263,14 @@ export function moveGamepadFocus(direction) {
 }
 
 const inSidebar = (el) => !!el.closest?.(".sidebar");
+
+// A card's inner control (data-gamepad-inner) that can be highlighted now
+function innerControlOf(el) {
+  for (const inner of el.querySelectorAll?.(INNER_SELECTOR) ?? []) {
+    if (!inner.disabled && isVisible(inner)) return inner;
+  }
+  return null;
+}
 
 // Up/Down stays in the sidebar or in the page it started in: the sidebar runs
 // the full height of the screen, so otherwise Down at the bottom of the page

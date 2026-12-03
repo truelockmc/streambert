@@ -1,5 +1,5 @@
 import { buildAnilistSeasons, fetchAnilistData, fetchEpisodeGroup, getTmdbLanguage, isAnimeContent, tmdbFetch } from "./api";
-import { isFinished, wasStarted } from "./continueWatching";
+import { isFinished, isRemovedFromContinue, wasStarted } from "./continueWatching";
 import { EPISODE_GROUP_IDS, buildEpisodeGroupMap, findAnilistEpisode } from "./episodeMappings";
 
 const CACHE_KEY = "streambert_newEpisodesCache";
@@ -172,8 +172,7 @@ export function upNextEpisodes({ history = [], progress = {}, watched = {}, dism
     seen.add(entry.id);
     if (!finished) continue; // started but not finished: it's a Continue Watching card already
     if (now - (entry.watchedAt || 0) > CAUGHT_UP_DAYS * DAY) continue;
-    const removedAt = dismissed[`tv_${entry.id}`];
-    if (removedAt && (entry.watchedAt || 0) <= removedAt) continue;
+    if (isRemovedFromContinue(entry, dismissed)) continue;
     const show = latestById.get(entry.id);
     if (!show) continue;
     const next = episodeAfter({ season: entry.season, episode: entry.episode }, show);

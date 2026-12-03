@@ -1805,13 +1805,16 @@ body.no-anim *::after {
     font-weight: 700;
     cursor: pointer;
 }
-.toast-action:hover {
+.toast-action:hover,
+.toast-action:focus-visible,
+.toast-action.gamepad-focused {
     background: var(--surface3, var(--border));
 }
 
 /* Remove button on Continue Watching cards, in the top-right corner. Mouse:
-   shown on hover/focus. Touch screens and TV remote mode have no hover, so it
-   is always shown. While it shows, the type badge moves left to make room. */
+   shown on hover/focus, and can't be clicked while hidden. Touch screens
+   (including touch laptops, which also have hover) and TV remote mode always
+   show it. While it shows, the type badge moves left to make room. */
 .card-remove {
     position: absolute;
     top: 5px;
@@ -1828,6 +1831,7 @@ body.no-anim *::after {
     color: var(--text);
     cursor: pointer;
     opacity: 0;
+    pointer-events: none;
     transition: opacity 0.15s, background 0.15s;
 }
 .card-remove svg {
@@ -1843,19 +1847,22 @@ body.no-anim *::after {
 .card-remove.gamepad-focused,
 .card-remove:focus-visible {
     opacity: 1;
+    pointer-events: auto;
 }
 .card:hover:has(.card-remove) .card-badge,
 .card:focus-within:has(.card-remove) .card-badge,
 .card.gamepad-focused:has(.card-remove) .card-badge {
     right: 38px;
 }
-.card-remove:hover {
+.card-remove:hover,
+.card-remove.gamepad-focused {
     background: var(--red);
     border-color: var(--red);
 }
-@media (hover: none) {
+@media (hover: none), (any-pointer: coarse) {
     .card-remove {
         opacity: 1;
+        pointer-events: auto;
     }
     .card:has(.card-remove) .card-badge {
         right: 38px;
@@ -1863,9 +1870,41 @@ body.no-anim *::after {
 }
 body.tv-remote .card-remove {
     opacity: 1;
+    pointer-events: auto;
 }
 body.tv-remote .card:has(.card-remove) .card-badge {
     right: 38px;
+}
+
+/* A card just removed from Continue Watching: stays in place until the page
+   closes; clicking it (or OK on a remote) puts it back */
+.card--removed .card-poster img,
+.card--removed .card-poster .no-poster {
+    opacity: 0.25;
+    filter: grayscale(1);
+}
+.card-removed-overlay {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+}
+.card-removed-undo {
+    padding: 6px 16px;
+    border-radius: 999px;
+    border: 1px solid var(--red);
+    color: var(--red);
+    font-size: 13px;
+    font-weight: 700;
+    transition: background 0.15s, color 0.15s;
+}
+.card--removed:hover .card-removed-undo,
+.card--removed.gamepad-focused .card-removed-undo {
+    background: var(--red);
+    color: white;
+}
+.card--removed .card-title {
+    color: var(--text3, var(--text));
 }
 
 @keyframes slideUp {
