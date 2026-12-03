@@ -503,7 +503,6 @@
     "toast": {
       "controllerConnected": "",
       "removedFromWatchlist": "",
-      "removedFromContinue": "",
       "markedUnwatched": "",
       "undo": "",
       "addedToWatchlist": ""
@@ -791,6 +790,8 @@
     "markWatched": "",
     "markUnwatched": "",
     "removeFromContinue": "",
+    "removedFromContinue": "",
+    "undo": "",
     "markUnwatchedShort": ""
   },
   "trending": {

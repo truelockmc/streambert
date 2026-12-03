@@ -23,6 +23,9 @@ const MediaCard = memo(function MediaCard({
   restricted,
   // Set on Continue Watching cards: removes the title from that row
   onRemove,
+  // Set on a card just removed from Continue Watching (item.removed): puts
+  // it back. The card stays in its place until then, showing "Removed · Undo".
+  onRestore,
 }) {
   const { t } = useTranslation();
   const title = item.title || item.name;
@@ -90,8 +93,45 @@ const MediaCard = memo(function MediaCard({
     e.stopPropagation();
     e.preventDefault();
     setMenu(null);
+    // The button goes away but the card stays (as "Removed · Undo"): keep the
+    // remote's highlight on the card, so OK undoes and arrows carry on from here
+    keepGamepadFocusIn(cardRef.current);
     onRemove?.();
   };
+
+  if (item.removed) {
+    // Same outer element as the normal card (a fragment holding the card
+    // div), so React keeps the DOM node and the remote's highlight on it
+    return (
+      <>
+      <div
+        ref={cardRef}
+        className="card card--removed"
+        role="button"
+        aria-label={`${title}: ${t("mediaCard.removedFromContinue")}. ${t("mediaCard.undo")}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          onRestore?.();
+        }}
+      >
+        <div className="card-poster">
+          {item.poster_path ? (
+            <img src={imgUrl(item.poster_path, "w342")} alt="" loading="lazy" />
+          ) : (
+            <div className="no-poster">{isTV ? <TVIcon /> : <FilmIcon />}</div>
+          )}
+          <div className="card-removed-overlay">
+            <span className="card-removed-undo">{t("mediaCard.undo")}</span>
+          </div>
+        </div>
+        <div className="card-info">
+          <div className="card-title" title={title}>{title}</div>
+          <div className="card-year">{t("mediaCard.removedFromContinue")}</div>
+        </div>
+      </div>
+      </>
+    );
+  }
 
   return (
     <>
@@ -172,6 +212,9 @@ const MediaCard = memo(function MediaCard({
           {onRemove && (
             <button
               type="button"
+              // Remote/gamepad: reached only with Up from its own card, so
+              // moving into or along the row lands on cards, never on it
+              data-gamepad-inner=""
               className="card-remove"
               onClick={handleRemove}
               aria-label={t("mediaCard.removeFromContinue")}

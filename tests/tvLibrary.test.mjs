@@ -511,3 +511,47 @@ test("getContinueWatching: a short watch counts, a title only opened doesn't", a
     ["tv_1_s2e8", "tv_2_s1e4"],
   );
 });
+
+test("removing from Continue Watching stores the last watch, so another device's clock doesn't matter", async () => {
+  const { getContinueWatching, removalMark } = await import("../src/utils/continueWatching.js");
+  const history = [
+    { id: 1, media_type: "tv", season: 1, episode: 3, watchedAt: 100 },
+    { id: 1, media_type: "tv", season: 1, episode: 2, watchedAt: 90 },
+    { id: 7, media_type: "movie", watchedAt: 80 },
+  ];
+  assert.equal(removalMark({ id: 1, media_type: "tv", watchedAt: 90 }, history), 100);
+  assert.equal(removalMark({ id: 9, media_type: "movie" }, []), 1, "always truthy");
+  // Played again on a device whose clock is behind the one that removed it:
+  // still newer than the last watch, so it is back
+  const replayed = [{ id: 1, media_type: "tv", season: 1, episode: 4, watchedAt: 150 }, ...history];
+  const progress = { tv_1_s1e3: 40, tv_1_s1e4: 10 };
+  assert.deepEqual(getContinueWatching(replayed, progress, {}, { tv_1: 100 }).map((i) => i._pk), ["tv_1_s1e4"]);
+});
+
+test("removedTitles and staleRemovals: only removals still hiding something are kept", async () => {
+  const { removedTitles, staleRemovals } = await import("../src/utils/continueWatching.js");
+  const history = [
+    { id: 1, media_type: "tv", season: 1, episode: 4, watchedAt: 300 }, // only opened after removal
+    { id: 1, media_type: "tv", season: 1, episode: 3, watchedAt: 100 },
+    { id: 2, media_type: "tv", season: 1, episode: 1, watchedAt: 250 }, // played again
+    { id: 7, media_type: "movie", watchedAt: 80 },
+  ];
+  const progress = { tv_1_s1e3: 40, tv_2_s1e1: 20, movie_7: 30 };
+  const dismissed = { tv_1: 100, tv_2: 200, movie_7: 80, movie_99: 50 };
+  assert.deepEqual([...removedTitles(history, progress, {}, dismissed)].sort(), ["movie_7", "tv_1"]);
+  assert.deepEqual(staleRemovals(history, progress, {}, dismissed), { tv_2: null, movie_99: null });
+});
+
+test("withRemovedPlaceholders keeps a removed card in its place until it is back", async () => {
+  const { withRemovedPlaceholders } = await import("../src/utils/continueWatching.js");
+  const a = { id: 1, media_type: "tv", watchedAt: 300 };
+  const b = { id: 2, media_type: "movie", watchedAt: 200 };
+  const c = { id: 3, media_type: "tv", watchedAt: 100 };
+  const list = [a, c];
+  assert.equal(withRemovedPlaceholders(list, []), list);
+  const rows = withRemovedPlaceholders(list, [b]);
+  assert.deepEqual(rows.map((i) => [i.id, !!i.removed]), [[1, false], [2, true], [3, false]]);
+  assert.deepEqual(withRemovedPlaceholders([], [b]).map((i) => i.id), [2], "the last card removed still shows");
+  // Restored (or played again): the real card, no placeholder
+  assert.deepEqual(withRemovedPlaceholders([a, b, c], [b]).map((i) => [i.id, !!i.removed]), [[1, false], [2, false], [3, false]]);
+});
