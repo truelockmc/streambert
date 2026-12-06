@@ -90,6 +90,8 @@ export const STORAGE_KEYS = {
   AGE_LIMIT: "ageLimit",
   RATING_COUNTRY: "ratingCountry",
   WATCHED_THRESHOLD: "watchedThreshold",
+  // Web player start quality: "auto" or a height in pixels (e.g. 1080)
+  PREFERRED_QUALITY: "preferredQuality",
   HOME_ROW_ORDER: "homeRowOrder",
   HOME_ROW_VISIBLE: "homeRowVisible",
   HOME_VIEW_MODE: "homeViewMode",

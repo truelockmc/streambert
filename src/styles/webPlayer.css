@@ -39,8 +39,43 @@ body.tv-remote .web-player :focus-visible { outline-width: 5px; }
   display: flex; align-items: center; gap: .75rem;
   font-size: 13px; color: var(--text2); font-variant-numeric: tabular-nums;
 }
-.web-player-timeline input { flex: 1; min-width: 0; }
+/* The seek bar draws its own track so the downloaded (buffered) parts show.
+   The track is inset by half a thumb so it lines up with the thumb's travel. */
+.web-player-seek {
+  position: relative; flex: 1; min-width: 0; height: 32px;
+  display: flex; align-items: center;
+}
+.web-player-seek-track {
+  position: absolute; left: 7px; right: 7px; top: 50%; height: 4px;
+  transform: translateY(-50%); border-radius: 999px; overflow: hidden;
+  background: color-mix(in srgb, var(--text) 22%, transparent); pointer-events: none;
+}
+.web-player-seek-buffered {
+  position: absolute; top: 0; bottom: 0;
+  background: color-mix(in srgb, var(--text) 45%, transparent);
+}
+.web-player-seek-played { position: absolute; left: 0; top: 0; bottom: 0; background: var(--wp-accent-color); }
+.web-player-seek input {
+  position: relative; z-index: 1; width: 100%; height: 32px; margin: 0; padding: 0; border: 0;
+  background: transparent; appearance: none; -webkit-appearance: none; cursor: pointer;
+}
 .web-player input[type="range"] { accent-color: var(--wp-accent-color); cursor: pointer; }
+.web-player-seek input::-webkit-slider-runnable-track { height: 4px; background: transparent; }
+.web-player-seek input::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -5px;
+  border: 0; border-radius: 50%; background: var(--wp-accent-color);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, .3);
+}
+.web-player-seek input::-moz-range-track { height: 4px; background: transparent; }
+.web-player-seek input::-moz-range-progress { height: 4px; background: transparent; }
+.web-player-seek input::-moz-range-thumb {
+  width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--wp-accent-color);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, .3);
+}
+.web-player-seek input:disabled { cursor: default; }
+.web-player-seek input:disabled::-webkit-slider-thumb { background: var(--text3); box-shadow: none; }
+.web-player-seek input:disabled::-moz-range-thumb { background: var(--text3); box-shadow: none; }
+.web-player-buffered-amount { flex: none; color: var(--text3); font-size: 12px; white-space: nowrap; }
 
 .web-player-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; min-height: 64px; }
 .web-player-actions { display: flex; align-items: center; gap: .25rem; }
@@ -178,6 +213,7 @@ body.tv-remote .web-player :focus-visible { outline-width: 5px; }
   .web-player-volume input { width: 3rem; margin-right: .5rem; visibility: hidden; }
   .web-player-volume:hover input, .web-player-volume:focus-within input { width: 3rem; visibility: visible; }
   .web-player-timeline { font-size: 12px; gap: .5rem; }
+  .web-player-buffered-amount { display: none; }
   .web-player-panel {
     position: fixed; left: 0; right: 0; bottom: 0; width: auto; z-index: 3; background: var(--surface);
     max-height: 70vh; padding-bottom: max(.5rem, env(safe-area-inset-bottom));

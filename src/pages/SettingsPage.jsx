@@ -3459,6 +3459,10 @@ export default function SettingsPage({
   const [watchedThreshold, setWatchedThreshold] = useState(
     () => storage.get(STORAGE_KEYS.WATCHED_THRESHOLD) ?? 20,
   );
+  const [preferredQuality, setPreferredQuality] = useState(
+    () => storage.get(STORAGE_KEYS.PREFERRED_QUALITY) ?? "auto",
+  );
+  const [qualitySaved, setQualitySaved] = useState(false);
   const [introSkipMode, setIntroSkipMode] = useState(
     () => storage.get(STORAGE_KEYS.INTRO_SKIP_MODE) || (isWebBuild() ? "manual" : "off"),
   );
@@ -3660,6 +3664,11 @@ export default function SettingsPage({
     storage.set(STORAGE_KEYS.WATCHED_THRESHOLD, threshold);
     return reportSettingsSave(setSaved);
   });
+
+  const qualityAutosave = useSettingsAutosave({ preferredQuality }, () => {
+    storage.set(STORAGE_KEYS.PREFERRED_QUALITY, preferredQuality);
+    return reportSettingsSave(setQualitySaved);
+  }, isWebBuild());
 
   // ── Clean handlers ─────────────────────────────────────────────────────────
 
@@ -4010,6 +4019,39 @@ export default function SettingsPage({
               </div>
               <SettingsSaveStatus status={saved} />
             </div>
+
+            {isWebBuild() && <>
+              <Divider />
+
+              {/* Preferred Quality */}
+              <div {...qualityAutosave} style={{ marginBottom: 40 }}>
+                <div className="settings-section-title">
+                  {t("settings.playback.qualityTitle")}
+                </div>
+                <div
+                  style={{
+                    fontSize: 13,
+                    color: "var(--text3)",
+                    marginBottom: 16,
+                    lineHeight: 1.6,
+                  }}
+                >
+                  {t("settings.playback.qualityDesc")}
+                </div>
+                <SettingsSelect
+                  value={preferredQuality}
+                  onChange={setPreferredQuality}
+                  label={t("settings.playback.qualityTitle")}
+                  options={[
+                    { value: "auto", label: t("settings.playback.qualityAuto") },
+                    { value: 1080, label: t("settings.playback.quality1080") },
+                    { value: 720, label: t("settings.playback.quality720") },
+                    { value: 480, label: t("settings.playback.quality480") },
+                  ]}
+                />
+                <SettingsSaveStatus status={qualitySaved} />
+              </div>
+            </>}
 
             <Divider />
 

@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { bufferedAhead, bufferedRanges } from "../web/bufferedRanges";
 import { dashLevels } from "../web/dashLevels";
+import { pickPreferredLevel, preferredQualityHeight } from "../web/preferredQuality";
 import { mapPlayerKey } from "../web/playerKeys";
 import { isAndroidApp } from "../web/androidApp";
 import { pickInDirection } from "../utils/gamepadSpatialNav";
@@ -32,6 +34,7 @@ const DIRECTIONS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowR
 const BACK_KEYS = ["Escape", "Backspace", "GoBack", "BrowserBack"];
 const EMPTY_TRACKS = [];
 const EMPTY_SEGMENTS = [];
+const EMPTY_RANGES = [];
 
 // Left/Right stay within the focused control's row; Up/Down move between rows.
 function nextControl(from, candidates, direction) {
@@ -146,6 +149,7 @@ function Player({
   const [started, setStarted] = useState(false);
   const [at, setAt] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [buffered, setBuffered] = useState(EMPTY_RANGES);
   const [skipMode, setSkipMode] = useState(() => storage.get(STORAGE_KEYS.INTRO_SKIP_MODE) || "manual");
   const [skipSegments, setSkipSegments] = useState(EMPTY_SEGMENTS);
   const [volume, setVolume] = useState(1);
@@ -242,12 +246,15 @@ function Player({
     const video = videoRef.current;
     let cancelled = false;
     let native = kind !== "hls" && kind !== "dash";
+    // Read once per stream: a changed preference applies to the next playback.
+    const preferredHeight = preferredQualityHeight(storage.get(STORAGE_KEYS.PREFERRED_QUALITY));
     // Per-stream state starts over (the first run is the initial state anyway)
     resume.current = startAtRef.current;
     reportedCredits.current = false;
     setStarted(false);
     setAt(0);
     setDuration(0);
+    setBuffered(EMPTY_RANGES);
     setLevels([]);
     setQuality(-1);
     setDashTracks(EMPTY_TRACKS);
@@ -282,6 +289,22 @@ function Player({
           const player = MediaPlayer().create();
           dash.current = player;
           player.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: true } } } });
+          // Pick the first representation before dash.js buffers its first
+          // segment; initialBitrate is read when that selection is made. The
+          // event fires before the video stream processor exists, so use the
+          // MediaInfo it carries rather than the player's representation list.
+          player.on(MediaPlayer.events.STREAM_INITIALIZING, ({ mediaInfo }) => {
+            if (cancelled || !preferredHeight || mediaInfo?.type !== "video") return;
+            try {
+              const representations = mediaInfo.bitrateList || [];
+              const index = pickPreferredLevel(representations, preferredHeight);
+              if (index === -1) return;
+              const bitrate = Math.round(Number(representations[index].bandwidth) / 1000);
+              if (bitrate > 0) {
+                player.updateSettings({ streaming: { abr: { initialBitrate: { video: bitrate } } } });
+              }
+            } catch {}
+          });
           player.on(MediaPlayer.events.TEXT_TRACKS_ADDED, ({ tracks }) => {
             if (cancelled) return;
             const native = Array.from(video.textTracks);
@@ -316,6 +339,10 @@ function Player({
         hls.current = instance;
         instance.on(Hls.Events.MANIFEST_PARSED, () => {
           setLevels(instance.levels);
+          // startLevel only affects the first fragment; ABR stays in charge
+          // afterwards, so playback can still drop when the connection needs it.
+          const start = pickPreferredLevel(instance.levels, preferredHeight);
+          if (start !== -1) instance.startLevel = start;
           tryPlay();
         });
         instance.on(Hls.Events.ERROR, (_event, error) => {
@@ -344,14 +371,30 @@ function Player({
       }
     };
     const ended = () => { report(); callbacks.current.onEnded?.(); };
+    // Keep the seek bar's buffered ranges current as data arrives (and as the
+    // engine drops old data behind the playhead). The interval also catches
+    // buffers that grow while paused, which timeupdate alone would miss.
+    const bufferEvents = ["progress", "timeupdate", "loadedmetadata", "durationchange", "emptied"];
+    let lastBuffered = "";
+    const updateBuffered = () => {
+      const ranges = bufferedRanges(video.buffered, video.duration);
+      const key = ranges.map(({ start, end }) => `${start}:${end}`).join(",");
+      if (key === lastBuffered) return;
+      lastBuffered = key;
+      setBuffered(ranges);
+    };
+    for (const name of bufferEvents) video.addEventListener(name, updateBuffered);
+    const bufferTimer = setInterval(updateBuffered, 1000);
     video.addEventListener("loadedmetadata", onMetadata);
     video.addEventListener("pause", report);
     video.addEventListener("ended", ended);
     return () => {
       cancelled = true;
       clearInterval(interval);
+      clearInterval(bufferTimer);
       clearTimeout(hideTimer.current);
       clearTimeout(hintTimer.current);
+      for (const name of bufferEvents) video.removeEventListener(name, updateBuffered);
       video.removeEventListener("loadedmetadata", onMetadata);
       video.removeEventListener("pause", report);
       video.removeEventListener("ended", ended);
@@ -622,6 +665,8 @@ function Player({
   const captionSize = Math.min(44, Math.max(15, (picture.height || 400) * 0.055));
   const playLabel = paused ? "Play" : "Pause";
   const muteLabel = muted ? "Unmute" : "Mute";
+  const playedPercent = duration > 0 ? Math.min(100, Math.max(0, at / duration * 100)) : 0;
+  const bufferedAmount = bufferedAhead(buffered, at);
   const fullscreenLabel = isFullscreen ? "Exit full screen" : "Full screen";
   const pictureInPictureLabel = pictureInPicture.active ? "Exit picture-in-picture" : "Picture-in-picture";
 
@@ -678,10 +723,29 @@ function Player({
       <div ref={controlsRef} className="web-player-controls" data-visible={visible}>
         <div className="web-player-timeline">
           <span>{formatTime(at)}</span>
-          <input type="range" aria-label="Seek" data-seek min="0" max={duration || 1} step="0.1"
-            value={Math.min(at, duration)} disabled={!duration}
-            onChange={(event) => { videoRef.current.currentTime = Number(event.target.value); }} />
+          <div className="web-player-seek">
+            <div className="web-player-seek-track" aria-hidden="true">
+              {buffered.map((range, index) => (
+                <span key={index} className="web-player-seek-buffered" style={{
+                  left: `${range.start / duration * 100}%`,
+                  width: `${(range.end - range.start) / duration * 100}%`,
+                }} />
+              ))}
+              <div className="web-player-seek-played" style={{ width: `${playedPercent}%` }} />
+            </div>
+            <input type="range" aria-label="Seek" data-seek min="0" max={duration || 1} step="0.1"
+              value={Math.min(at, duration)} disabled={!duration}
+              onChange={(event) => {
+                const next = Number(event.target.value);
+                videoRef.current.currentTime = next;
+                setAt(next);
+              }} />
+          </div>
           <span>{formatTime(duration)}</span>
+          {bufferedAmount >= 1 && <span className="web-player-buffered-amount"
+            title={t("player.bufferedAhead", { time: formatTime(bufferedAmount) })}>
+            {t("player.buffered", { time: formatTime(bufferedAmount) })}
+          </span>}
         </div>
         <div className="web-player-bar">
           <div className="web-player-actions">
