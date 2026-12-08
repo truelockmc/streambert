@@ -818,6 +818,13 @@
     "noResults": "No results for \"{{query}}\"",
     "series": "Series",
     "movie": "Movie",
+    "anime": "Anime",
+    "categories": {
+      "label": "Search categories",
+      "movies": "Movies",
+      "tvSeries": "TV Series",
+      "anime": "Anime"
+    },
     "recent": "Recent searches",
     "clearAll": "Clear all",
     "remove": "Remove",

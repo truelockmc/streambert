@@ -1,10 +1,16 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { tmdbFetch, imgUrl } from "../utils/api";
+import { imgUrl, isAnimeContent } from "../utils/api";
+import {
+  fetchSearchResults,
+  sanitizeCategories,
+  toggleSearchCategory,
+} from "../utils/searchFilters";
 import { SearchIcon, CloseIcon } from "./Icons";
 import { storage } from "../utils/storage";
 import { useTranslation, Trans } from "react-i18next";
 
 const HISTORY_KEY = "searchHistory";
+const CATEGORIES_KEY = "searchCategories";
 const MAX_HISTORY = 12;
 
 function loadHistory() {
@@ -21,6 +27,9 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [history, setHistory] = useState(loadHistory);
+  const [categories, setCategories] = useState(() =>
+    sanitizeCategories(storage.get(CATEGORIES_KEY)),
+  );
   const inputRef = useRef();
 
   useEffect(() => {
@@ -37,16 +46,9 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
-        const data = await tmdbFetch(
-          `/search/multi?query=${encodeURIComponent(query)}&page=1`,
-          apiKey,
-        );
+        const filtered = await fetchSearchResults(query, categories, apiKey);
         if (mounted) {
-          setResults(
-            (data.results || [])
-              .filter((r) => r.media_type !== "person")
-              .slice(0, 12),
-          );
+          setResults(filtered);
         }
       } catch {}
       if (mounted) setLoading(false);
@@ -55,7 +57,15 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
       mounted = false;
       clearTimeout(timer);
     };
-  }, [query, apiKey]);
+  }, [query, apiKey, categories]);
+
+  const handleToggleCategory = useCallback((key) => {
+    setCategories((prev) => {
+      const next = toggleSearchCategory(prev, key);
+      storage.set(CATEGORIES_KEY, next);
+      return next;
+    });
+  }, []);
 
   const addToHistory = useCallback((term) => {
     const trimmed = term.trim();
@@ -140,6 +150,27 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
           )}
         </div>
 
+        <div className="search-filters" role="group" aria-label={t("search.categories.label", { defaultValue: "Categories" })}>
+          {[
+            { key: "movie", label: t("search.categories.movies", { defaultValue: "Movies" }) },
+            { key: "tv", label: t("search.categories.tvSeries", { defaultValue: "TV Series" }) },
+            { key: "anime", label: t("search.categories.anime", { defaultValue: "Anime" }) },
+          ].map(({ key, label }) => {
+            const active = !!categories[key];
+            return (
+              <button
+                key={key}
+                type="button"
+                className={`search-filter-pill${active ? " active" : ""}`}
+                aria-pressed={active}
+                onClick={() => handleToggleCategory(key)}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
         <div className="search-results">
           {offline && (
             <div
@@ -191,9 +222,19 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
                   </div>
                 </div>
                 <span
-                  className={`search-result-type ${r.media_type === "tv" ? "type-tv" : "type-movie"}`}
+                  className={`search-result-type ${
+                    isAnimeContent(r)
+                      ? "type-anime"
+                      : r.media_type === "tv"
+                        ? "type-tv"
+                        : "type-movie"
+                  }`}
                 >
-                  {r.media_type === "tv" ? t("search.series") : t("search.movie")}
+                  {isAnimeContent(r)
+                    ? t("search.anime", { defaultValue: "Anime" })
+                    : r.media_type === "tv"
+                      ? t("search.series")
+                      : t("search.movie")}
                 </span>
               </div>
             ))}
