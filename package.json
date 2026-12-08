@@ -12,6 +12,10 @@
   "scripts": {
     "dev": "vite build --watch",
     "start": "vite build && electron .",
+    "typecheck": "tsc --noEmit",
+    "build:ios": "cross-env CAPACITOR_TARGET=ios vite build --mode ios",
+    "cap:sync": "npm run build:ios && npx cap sync ios",
+    "cap:open": "npx cap open ios",
     "dist": "cross-env ELECTRON_DIST=1 vite build && npm run dist:linux && npm run dist:win && npm run dist:mac",
     "dist:linux": "cross-env ELECTRON_DIST=1 vite build && electron-builder --linux deb rpm AppImage pacman --publish never",
     "dist:deb": "cross-env ELECTRON_DIST=1 vite build && electron-builder --linux deb --publish never",
@@ -22,7 +26,18 @@
     "dist:mac": "cross-env ELECTRON_DIST=1 vite build && electron-builder --mac --universal --publish never"
   },
   "dependencies": {
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/browser": "^9.0.2",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/ios": "^9.1.1",
+    "@capacitor/local-notifications": "^9.0.0",
+    "@capacitor/network": "^9.0.2",
+    "@capacitor/preferences": "^9.0.2",
+    "@capacitor/share": "^9.0.2",
+    "@capacitor/status-bar": "^9.0.2",
     "approve": "^0.0.12",
+    "fflate": "^0.8.4",
     "hls.js": "1.5.17",
     "i18next": "^25.0.0",
     "react": "^18.2.0",
@@ -31,11 +46,15 @@
     "scripts": "^0.1.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.1.1",
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^4.7.0",
     "cross-env": "^7.0.3",
     "electron": "^45.2.1",
     "electron-builder": "^26.18.0",
     "terser": "^5.46.0",
+    "typescript": "^5.9.3",
     "vite": "^7.3.1"
   },
   "build": {

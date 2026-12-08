@@ -34,6 +34,16 @@ import {
 } from "../utils/homeLayout";
 import { collectBackupData, restoreBackupData } from "../utils/backup";
 import { formatBytes } from "../utils/storage";
+import {
+  exportBackupFile,
+  getPlatformAppVersion,
+  openExternalUrl,
+} from "../platform/bridge";
+import {
+  clearAllMobileDownloads,
+  getMobileDownloadsSizeBytes,
+} from "../platform/downloads";
+import { clearAllPreferences } from "../platform/storage";
 
 // ── Custom Select ─────────────────────────────────────────────────────────────
 function SettingsSelect({ value, onChange, options, style }) {
@@ -553,11 +563,9 @@ function VersionSection() {
   );
 
   useEffect(() => {
-    if (window.electron?.getAppVersion) {
-      window.electron.getAppVersion().then((v) => {
-        setCurrentVersion(v);
-      });
-    }
+    getPlatformAppVersion().then((v) => {
+      if (v) setCurrentVersion(v);
+    });
   }, []);
 
   const runCheck = async () => {
@@ -1182,15 +1190,8 @@ function BackupRestoreSection({ onRestored }) {
       exportedAt: new Date().toISOString(),
       data: collectBackupData(),
     };
-    const blob = new Blob([JSON.stringify(backup, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `streambert-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const filename = `streambert-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    void exportBackupFile(JSON.stringify(backup, null, 2), filename);
   };
 
   const handleImport = (e) => {
@@ -1286,7 +1287,7 @@ function BackupRestoreSection({ onRestored }) {
           </span>
         )}
       </div>
-      <ScheduledBackupSection />
+      {isElectron && <ScheduledBackupSection />}
     </div>
   );
 }
@@ -1376,8 +1377,12 @@ function AppearanceSection() {
     applyAccentColor(accent);
     applyTheme(theme, theme === "custom" ? customVars : null);
     const zoomMap = { sm: 0.85, normal: 1, lg: 1.15 };
-    if (window.electron?.setZoomFactor)
-      window.electron.setZoomFactor(zoomMap[fontSize] ?? 1);
+    const factor = zoomMap[fontSize] ?? 1;
+    if (window.electron?.setZoomFactor) {
+      window.electron.setZoomFactor(factor);
+    } else {
+      document.documentElement.style.fontSize = `${Math.round(16 * factor)}px`;
+    }
     document.body.classList.toggle("compact-mode", compact);
     document.body.classList.toggle("no-anim", noAnim);
     // Mark as saved so the cleanup effect doesn't revert
@@ -1708,19 +1713,21 @@ function AppearanceSection() {
             </div>
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <Toggle value={gamepadEnabled} onChange={setGamepadEnabled} />
-          <div>
-            <div
-              style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}
-            >
-              {t("settings.appearance.controller")}
-            </div>
-            <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 2 }}>
-              {t("settings.appearance.controllerDesc")}
+        {isElectron && (
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <Toggle value={gamepadEnabled} onChange={setGamepadEnabled} />
+            <div>
+              <div
+                style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}
+              >
+                {t("settings.appearance.controller")}
+              </div>
+              <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 2 }}>
+                {t("settings.appearance.controllerDesc")}
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -2100,7 +2107,7 @@ function SubtitleSettingsSection() {
                   textDecoration: "underline",
                 }}
                 onClick={() =>
-                  window.electron?.openExternal("https://subdl.com/settings")
+                  void openExternalUrl("https://subdl.com/settings")
                 }
               />
             ),
@@ -2212,7 +2219,7 @@ function SubtitleSettingsSection() {
                   cursor: "pointer",
                 }}
                 onClick={() =>
-                  window.electron?.openExternal(
+                  void openExternalUrl(
                     "https://codeberg.org/truelockmc/streambert/src/branch/main/wyzie-tutorial.md",
                   )
                 }
@@ -2262,7 +2269,7 @@ function SubtitleSettingsSection() {
                   className="btn btn-ghost"
                   style={{ padding: "6px 12px", fontSize: 12 }}
                   onClick={() =>
-                    window.electron?.openExternal(
+                    void openExternalUrl(
                       `https://store.wyzie.io/dashboard?key=${wyzieApiKey.trim()}`,
                     )
                   }
@@ -2287,7 +2294,7 @@ function SubtitleSettingsSection() {
                   fontSize: 11,
                 }}
                 onClick={() =>
-                  window.electron?.openExternal("https://subdl.com/settings")
+                  void openExternalUrl("https://subdl.com/settings")
                 }
               >
                 {t("settings.subtitles.subdlRegister")}
@@ -2837,7 +2844,7 @@ const SECTION_NAV = [
       "factory",
     ],
   },
-];
+].filter((s) => isElectron || (s.id !== "downloads" && s.id !== "discordRpc"));
 
 function SettingsTopBar({ sectionRefs, contentRef }) {
   const { t } = useTranslation();
@@ -3601,7 +3608,9 @@ export default function SettingsPage({
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.electron) {
-      setSizes({ cache: -1, downloads: -1 });
+      getMobileDownloadsSizeBytes()
+        .then((bytes) => setSizes({ cache: -1, downloads: bytes }))
+        .catch(() => setSizes({ cache: -1, downloads: -1 }));
       return;
     }
     (async () => {
@@ -3675,7 +3684,9 @@ export default function SettingsPage({
           msg += " " + t("settings.storage.couldNotDelete", { errors: res.errors });
       }
     } else {
+      const deleted = await clearAllMobileDownloads();
       storage.remove(STORAGE_KEYS.LOCAL_FILES);
+      msg = t("settings.storage.removedFiles", { count: deleted });
     }
     return { msg };
   };
@@ -3683,6 +3694,10 @@ export default function SettingsPage({
   const handleResetApp = async () => {
     setShowResetConfirm(false);
     if (isElectron) await window.electron.resetApp();
+    else {
+      await clearAllMobileDownloads();
+      await clearAllPreferences();
+    }
     storage.clearAll();
     // Clear non-prefixed localStorage caches
     for (const key of Object.keys(localStorage)) {
@@ -4358,64 +4373,66 @@ export default function SettingsPage({
         </div>
 
         {/* ══════════════════════════════════════════════════════════════════ */}
-        {/* GROUP: DOWNLOADS                                                   */}
+        {/* GROUP: DOWNLOADS (Desktop only)                                    */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secDownloads} style={{ scrollMarginTop: 80 }}>
-          <SectionGroupHeader
-            title={t("settings.groups.downloads.title")}
-            subtitle={t("settings.groups.downloads.subtitle")}
-          />
+        {isElectron && (
+          <div ref={secDownloads} style={{ scrollMarginTop: 80 }}>
+            <SectionGroupHeader
+              title={t("settings.groups.downloads.title")}
+              subtitle={t("settings.groups.downloads.subtitle")}
+            />
 
-          <div style={{ marginBottom: 40 }}>
-            <div className="settings-section-title">
-              {t("settings.downloads.folderTitle")}
-            </div>
-            <div
-              style={{
-                fontSize: 13,
-                color: "var(--text3)",
-                marginBottom: 16,
-                lineHeight: 1.6,
-              }}
-            >
-              {t("settings.downloads.folderDesc")}
-            </div>
-            <div
-              style={{
-                display: "flex",
-                gap: 12,
-                alignItems: "center",
-                flexWrap: "wrap",
-              }}
-            >
-              <input
-                className="apikey-input"
-                style={{ flex: 1, minWidth: 260, marginBottom: 0 }}
-                placeholder="/home/you/Movies"
-                value={downloadPath}
-                onChange={(e) => setDownloadPath(e.target.value)}
-              />
-              {isElectron && (
-                <button className="btn btn-secondary" onClick={pickFolder}>
-                  {t("settings.downloads.browse")}
+            <div style={{ marginBottom: 40 }}>
+              <div className="settings-section-title">
+                {t("settings.downloads.folderTitle")}
+              </div>
+              <div
+                style={{
+                  fontSize: 13,
+                  color: "var(--text3)",
+                  marginBottom: 16,
+                  lineHeight: 1.6,
+                }}
+              >
+                {t("settings.downloads.folderDesc")}
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  gap: 12,
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                }}
+              >
+                <input
+                  className="apikey-input"
+                  style={{ flex: 1, minWidth: 260, marginBottom: 0 }}
+                  placeholder="/home/you/Movies"
+                  value={downloadPath}
+                  onChange={(e) => setDownloadPath(e.target.value)}
+                />
+                {isElectron && (
+                  <button className="btn btn-secondary" onClick={pickFolder}>
+                    {t("settings.downloads.browse")}
+                  </button>
+                )}
+                <button className="btn btn-primary" onClick={handleSavePath}>
+                  {t("settings.common.save")}
                 </button>
+              </div>
+              {saved && (
+                <div style={{ marginTop: 10, fontSize: 13, color: "#4caf50" }}>
+                  {t("settings.common.savedCheck")}
+                </div>
               )}
-              <button className="btn btn-primary" onClick={handleSavePath}>
-                {t("settings.common.save")}
-              </button>
+              {!downloadPath && (
+                <div style={{ marginTop: 10, fontSize: 13, color: "var(--red)" }}>
+                  {t("settings.downloads.noFolder")}
+                </div>
+              )}
             </div>
-            {saved && (
-              <div style={{ marginTop: 10, fontSize: 13, color: "#4caf50" }}>
-                {t("settings.common.savedCheck")}
-              </div>
-            )}
-            {!downloadPath && (
-              <div style={{ marginTop: 10, fontSize: 13, color: "var(--red)" }}>
-                {t("settings.downloads.noFolder")}
-              </div>
-            )}
           </div>
-        </div>
+        )}
 
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: NOTIFICATIONS                                               */}
@@ -4429,15 +4446,17 @@ export default function SettingsPage({
         </div>
 
         {/* ══════════════════════════════════════════════════════════════════ */}
-        {/* GROUP: DISCORD RICH PRESENCE                                       */}
+        {/* GROUP: DISCORD RICH PRESENCE (Desktop only)                        */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secDiscordRpc} style={{ scrollMarginTop: 80 }}>
-          <SectionGroupHeader
-            title={t("settings.groups.discordRpc.title")}
-            subtitle={t("settings.groups.discordRpc.subtitle")}
-          />
-          <DiscordRpcSection />
-        </div>
+        {isElectron && (
+          <div ref={secDiscordRpc} style={{ scrollMarginTop: 80 }}>
+            <SectionGroupHeader
+              title={t("settings.groups.discordRpc.title")}
+              subtitle={t("settings.groups.discordRpc.subtitle")}
+            />
+            <DiscordRpcSection />
+          </div>
+        )}
 
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: INTERFACE                                                   */}
@@ -4493,20 +4512,23 @@ export default function SettingsPage({
               overflow: "hidden",
             }}
           >
-            {/* Install location */}
-            <div style={{ padding: "22px 24px" }}>
-              <CleanRow
-                title={t("settings.storage.installTitle")}
-                description={t("settings.storage.installDesc")}
-                buttonLabel={t("settings.storage.openFolder")}
-                onAction={async () => {
-                  const p = await window.electron?.getInstallPath?.();
-                  if (p) window.electron.openPath(p);
-                }}
-              />
-            </div>
-
-            <div style={{ height: 1, background: "var(--border)" }} />
+            {/* Install location (Desktop only) */}
+            {isElectron && (
+              <>
+                <div style={{ padding: "22px 24px" }}>
+                  <CleanRow
+                    title={t("settings.storage.installTitle")}
+                    description={t("settings.storage.installDesc")}
+                    buttonLabel={t("settings.storage.openFolder")}
+                    onAction={async () => {
+                      const p = await window.electron?.getInstallPath?.();
+                      if (p) window.electron.openPath(p);
+                    }}
+                  />
+                </div>
+                <div style={{ height: 1, background: "var(--border)" }} />
+              </>
+            )}
 
             {/* Cache */}
             <div style={{ padding: "22px 24px" }}>

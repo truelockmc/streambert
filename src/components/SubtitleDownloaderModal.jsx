@@ -1,7 +1,12 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { TrashIcon, SubtitlesIcon, SettingsIcon } from "./Icons";
-import { storage, STORAGE_KEYS, secureStorage } from "../utils/storage";
+import { storage, STORAGE_KEYS, secureStorage, isElectron } from "../utils/storage";
 import { SUBTITLE_LANGUAGES } from "../utils/subtitles";
+import {
+  fetchSubtitleAsVtt,
+  searchSubtitlesCrossPlatform,
+} from "../services/subtitlesMobile";
+import { attachSubtitleToMobileDownload } from "../platform/downloads";
 
 // ── Subtitle Downloader Modal (for retroactive subtitle download) ──────────────
 export default function SubtitleDownloaderModal({
@@ -60,7 +65,7 @@ export default function SubtitleDownloaderModal({
       setSearchError(null);
       setResults(null);
       try {
-        const res = await window.electron.searchSubtitles({
+        const res = await searchSubtitlesCrossPlatform({
           tmdbId: dl.tmdbId,
           mediaType: dl.mediaType,
           season: dl.season,
@@ -90,10 +95,37 @@ export default function SubtitleDownloaderModal({
   }, [subdlApiKey, wyzieApiKey]);
 
   const handleDownload = async () => {
-    if (!selectedSubs.length || !dl.filePath) return;
+    if (!selectedSubs.length) return;
+    if (isElectron && !dl.filePath) return;
     setDownloading(true);
     setDlError(null);
     try {
+      if (!isElectron) {
+        const first = selectedSubs[0];
+        const fetched = await fetchSubtitleAsVtt(first);
+        if (fetched.ok && fetched.vtt) {
+          const lang = first.language || defaultLang || "en";
+          attachSubtitleToMobileDownload(dl.id, fetched.vtt, lang);
+          setDone(true);
+          onSubtitlesSaved([
+            {
+              lang,
+              path: `mobile_vtt_${Date.now()}`,
+              vtt: fetched.vtt,
+              release: first.release || first.file_name || "",
+              file_id: first.file_id,
+            },
+          ]);
+          doneTimerRef.current = setTimeout(() => {
+            setDone(false);
+            setSelectedSubs([]);
+          }, 1500);
+        } else {
+          setDlError(fetched.error || "Could not fetch subtitle.");
+        }
+        return;
+      }
+
       const res = await window.electron.downloadSubtitlesForFile({
         filePath: dl.filePath,
         selectedSubs,
@@ -124,6 +156,12 @@ export default function SubtitleDownloaderModal({
     )
       return;
     setDeletingPath(sp.path);
+    if (!isElectron) {
+      attachSubtitleToMobileDownload(dl.id, "", "");
+      onSubtitleDeleted(sp.path);
+      setDeletingPath(null);
+      return;
+    }
     try {
       await window.electron.deleteSubtitleFile({
         downloadId: dl.id,

@@ -12,6 +12,12 @@ import {
 } from "../components/Icons";
 import { storage, isElectron, STORAGE_KEYS } from "../utils/storage";
 import SubtitleDownloaderModal from "../components/SubtitleDownloaderModal";
+import MobilePlayer from "../components/MobilePlayer";
+import {
+  deleteMobileDownload,
+  getPlayableMobileFileUrl,
+  importLocalVideoFile,
+} from "../platform/downloads";
 import { imgUrl } from "../utils/api";
 
 const STATUS_CLASS = {
@@ -111,6 +117,9 @@ export default function DownloadsPage({
   );
   const highlightRef = useRef(null);
   const [subtitleModalDl, setSubtitleModalDl] = useState(null);
+  const [mobilePlayItem, setMobilePlayItem] = useState(null);
+  const [importingVideo, setImportingVideo] = useState(false);
+  const fileInputRef = useRef(null);
 
   // ── Toolbar state ─────────────────────────────────────────────
   const [showUntracked, setShowUntracked] = useState(
@@ -326,10 +335,14 @@ export default function DownloadsPage({
         )
       )
         return;
-      await window.electron.deleteDownload({
-        id: dl.id,
-        filePath: dl.filePath,
-      });
+      if (isElectron) {
+        await window.electron.deleteDownload({
+          id: dl.id,
+          filePath: dl.filePath,
+        });
+      } else {
+        await deleteMobileDownload(dl.id);
+      }
       // Clean up persisted duration
       if (dl.id) storage.set(DURATION_PREFIX + dl.id, null);
       // Clean up persisted progress time
@@ -345,8 +358,115 @@ export default function DownloadsPage({
     [onDeleteDownload, t],
   );
 
+  const handleImportMobileVideo = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setImportingVideo(true);
+    try {
+      const entry = await importLocalVideoFile(file);
+      onUpdateDownload?.(entry.id, entry);
+      window.dispatchEvent(new CustomEvent("streambert:mobile-download-added", { detail: entry }));
+    } catch (err) {
+      alert(err?.message || "Failed to import video.");
+    } finally {
+      setImportingVideo(false);
+    }
+  };
+
+  const handleOpenMobilePlayer = async (dl, watchedKey, startTime) => {
+    const playableUrl = await getPlayableMobileFileUrl(dl);
+    const subs = [];
+    if (dl.subtitleVtt) {
+      subs.push({
+        url: `data:text/vtt;charset=utf-8,${encodeURIComponent(dl.subtitleVtt)}`,
+        lang: dl.subtitleLang || "en",
+        label: (dl.subtitleLang || "Subtitles").toUpperCase(),
+      });
+    }
+    setMobilePlayItem({
+      title: dl.name,
+      src: playableUrl,
+      startTime: startTime || 0,
+      subtitles: subs,
+      watchedKey,
+    });
+  };
+
   return (
     <div className="fade-in dl-page">
+      {mobilePlayItem && (
+        <div
+          className="modal-backdrop"
+          style={{ zIndex: 99999, padding: 16 }}
+          onClick={() => setMobilePlayItem(null)}
+        >
+          <div
+            style={{
+              width: "100%",
+              maxWidth: 900,
+              background: "#000",
+              borderRadius: 12,
+              border: "1px solid var(--border)",
+              overflow: "hidden",
+              display: "flex",
+              flexDirection: "column",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: "10px 14px",
+                background: "var(--surface)",
+                borderBottom: "1px solid var(--border)",
+                gap: 10,
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 14,
+                  fontWeight: 600,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {mobilePlayItem.title}
+              </span>
+              <button
+                className="btn btn-ghost btn--sm"
+                onClick={() => setMobilePlayItem(null)}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ width: "100%", aspectRatio: "16/9", background: "#000" }}>
+              <MobilePlayer
+                src={mobilePlayItem.src}
+                startTime={mobilePlayItem.startTime}
+                subtitles={mobilePlayItem.subtitles}
+                onProgress={(pct, ct, dur) => {
+                  if (!mobilePlayItem.watchedKey) return;
+                  storage.set(
+                    PROGRESS_TIME_PREFIX + mobilePlayItem.watchedKey,
+                    Math.floor(ct),
+                  );
+                  onSaveProgress?.(
+                    mobilePlayItem.watchedKey,
+                    Math.min(Math.floor(pct), 100),
+                  );
+                  if (dur - ct <= 20 && dur > 30) {
+                    onMarkWatched?.(mobilePlayItem.watchedKey);
+                  }
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
       {subtitleModalDl && (
         <SubtitleDownloaderModal
           dl={subtitleModalDl}
@@ -547,6 +667,24 @@ export default function DownloadsPage({
             {t("downloads.localFiles")}
           </div>
           <div className="dl-page__scan-controls">
+            {!isElectron && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="video/*,.mp4,.m4v,.mov,.mkv,.webm"
+                  style={{ display: "none" }}
+                  onChange={handleImportMobileVideo}
+                />
+                <button
+                  className="btn btn-secondary btn--sm"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={importingVideo}
+                >
+                  {importingVideo ? "Importing…" : "+ Import Video"}
+                </button>
+              </>
+            )}
             {isElectron && (
               <>
                 <input
@@ -596,16 +734,28 @@ export default function DownloadsPage({
                 <LocalFileCard
                   key={dl.id}
                   dl={dl}
-                  fileExists={dl.isLocalOnly ? true : fileExistsCache[dl.id]}
-                  onWatch={(subtitlePaths) =>
-                    subtitlePaths?.length > 0
-                      ? window.electron.openPathAtTime(
-                          dl.filePath,
-                          0,
-                          subtitlePaths,
-                        )
-                      : window.electron.openPath(dl.filePath)
+                  fileExists={
+                    isElectron
+                      ? dl.isLocalOnly
+                        ? true
+                        : fileExistsCache[dl.id]
+                      : dl.status === "completed"
                   }
+                  onWatch={(subtitlePaths, resumeSecs = 0) => {
+                    if (!isElectron) {
+                      void handleOpenMobilePlayer(dl, watchedKey, resumeSecs);
+                      return;
+                    }
+                    if (subtitlePaths?.length > 0) {
+                      window.electron.openPathAtTime(
+                        dl.filePath,
+                        resumeSecs,
+                        subtitlePaths,
+                      );
+                    } else {
+                      window.electron.openPath(dl.filePath);
+                    }
+                  }}
                   onHistory={onHistory}
                   onShowFolder={() =>
                     window.electron?.showInFolder(dl.filePath)
@@ -794,7 +944,9 @@ const LocalFileCard = memo(function LocalFileCard({
 }) {
   const { t } = useTranslation();
   const isDownload = !dl.isLocalOnly;
-  const canWatch = !!fileExists && !!dl.filePath;
+  const canWatch = isElectron
+    ? !!fileExists && !!dl.filePath
+    : dl.status === "completed" && (!!dl.filePath || !!dl.fileUri || !!dl.url);
 
   const storageKey = watchedKey ? PROGRESS_TIME_PREFIX + watchedKey : null;
   const durKey = dl.id ? DURATION_PREFIX + dl.id : null;
@@ -930,7 +1082,7 @@ const LocalFileCard = memo(function LocalFileCard({
   }, [storageKey]);
 
   const handleWatch = useCallback(() => {
-    if (!dl.filePath) return;
+    if (isElectron && !dl.filePath) return;
     // Update watch history when playing from downloads
     if (onHistory && dl.tmdbId && dl.mediaType) {
       onHistory({
@@ -943,10 +1095,10 @@ const LocalFileCard = memo(function LocalFileCard({
         episode: dl.episode != null ? Number(dl.episode) : null,
       });
     }
-    if (savedSecs > 0 && window.electron?.openPathAtTime) {
+    if (isElectron && savedSecs > 0 && window.electron?.openPathAtTime) {
       window.electron.openPathAtTime(dl.filePath, savedSecs, dl.subtitlePaths);
     } else {
-      onWatch(dl.subtitlePaths);
+      onWatch(dl.subtitlePaths, savedSecs || 0);
     }
   }, [dl.filePath, savedSecs, onWatch, onHistory, dl]);
 
@@ -1351,7 +1503,7 @@ const LocalFileCard = memo(function LocalFileCard({
               {savedSecs > 0 ? t("downloads.resume") : t("downloads.watch")}
             </button>
           )}
-          {dl.filePath && (
+          {isElectron && dl.filePath && (
             <button
               className="btn btn-ghost dl-btn--sm-icon"
               onClick={onShowFolder}
