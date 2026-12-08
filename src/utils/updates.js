@@ -3,6 +3,8 @@
 //
 // Supports multiple release sources (GitHub + Codeberg).
 
+import { getPlatformAppVersion } from "../platform/bridge";
+
 export const GITHUB_REPO = "truelockmc/streambert";
 export const CODEBERG_REPO = "truelockmc/streambert";
 
@@ -46,10 +48,7 @@ export function semverGt(a, b) {
 
 // Fetch current app version fresh each time, avoids race condition
 async function getCurrentVersion() {
-  if (typeof window !== "undefined" && window.electron?.getAppVersion) {
-    return window.electron.getAppVersion();
-  }
-  return "0.0.0";
+  return getPlatformAppVersion();
 }
 
 /**

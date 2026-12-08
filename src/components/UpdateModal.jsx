@@ -1,20 +1,17 @@
 import { useState, useEffect, useRef } from "react";
+import { isElectron } from "../utils/storage";
+import { fetchImageAsDataUri, openExternalUrl } from "../platform/bridge";
 
-// ── Image component that proxies through Electron main process ────────────────
-// Fixes Codeberg (and other external) images being blocked by Electron's CSP.
-// Falls back to direct <img src> when not running in Electron.
+// ── Image component that proxies through Electron main process or CapacitorHttp ─
+// Fixes Codeberg (and other external) images being blocked by CSP/CORS.
 function ReleaseImage({ src, alt, style }) {
   const [resolvedSrc, setResolvedSrc] = useState(null);
 
   useEffect(() => {
     if (!src) return;
-    if (window.electron?.fetchReleaseImage) {
-      window.electron.fetchReleaseImage(src).then((dataUri) => {
-        setResolvedSrc(dataUri || src); // null means blocked/failed → try direct
-      });
-    } else {
-      setResolvedSrc(src);
-    }
+    fetchImageAsDataUri(src).then((dataUri) => {
+      setResolvedSrc(dataUri || src);
+    });
   }, [src]);
 
   if (!resolvedSrc) return null;
@@ -107,7 +104,7 @@ function inlineFormat(text) {
             href={mm[2]}
             onClick={(e) => {
               e.preventDefault();
-              window.electron?.openExternal(mm[2]);
+              void openExternalUrl(mm[2]);
             }}
             style={{
               color: "var(--red)",
@@ -127,7 +124,7 @@ function inlineFormat(text) {
           href={`https://github.com/${username}`}
           onClick={(e) => {
             e.preventDefault();
-            window.electron?.openExternal(`https://github.com/${username}`);
+            void openExternalUrl(`https://github.com/${username}`);
           }}
           style={{
             color: "var(--red)",
@@ -154,7 +151,7 @@ function inlineFormat(text) {
           href={raw}
           onClick={(e) => {
             e.preventDefault();
-            window.electron?.openExternal(raw);
+            void openExternalUrl(raw);
           }}
           style={{
             color: "var(--red)",
@@ -605,7 +602,7 @@ export default function UpdateModal({
                   href={url}
                   onClick={(e) => {
                     e.preventDefault();
-                    window.electron?.openExternal(url);
+                    void openExternalUrl(url);
                   }}
                   style={{
                     color: "var(--red)",
@@ -714,8 +711,8 @@ export default function UpdateModal({
             </div>
           )}
 
-          {/* No format detected warning */}
-          {!format && phase === "idle" && (
+          {/* No format detected warning (desktop only) */}
+          {isElectron && !format && phase === "idle" && (
             <div
               style={{ fontSize: 12, color: "var(--text3)", marginBottom: 12 }}
             >
@@ -724,7 +721,7 @@ export default function UpdateModal({
                 href={url}
                 onClick={(e) => {
                   e.preventDefault();
-                  window.electron?.openExternal(url);
+                  void openExternalUrl(url);
                 }}
                 style={{ color: "var(--red)", cursor: "pointer" }}
               >
@@ -792,7 +789,7 @@ export default function UpdateModal({
                   href={url}
                   onClick={(e) => {
                     e.preventDefault();
-                    window.electron?.openExternal(url);
+                    void openExternalUrl(url);
                   }}
                   style={{
                     color: "var(--red)",
@@ -824,7 +821,7 @@ export default function UpdateModal({
                   href={url}
                   onClick={(e) => {
                     e.preventDefault();
-                    window.electron?.openExternal(url);
+                    void openExternalUrl(url);
                   }}
                   style={{
                     display: "inline-flex",
@@ -842,23 +839,25 @@ export default function UpdateModal({
                 >
                   {sourceLabel || "GitHub"} ↗
                 </a>
-                <button
-                  className="btn"
-                  disabled={!canInstall}
-                  onClick={handleInstall}
-                  style={{
-                    background: canInstall
-                      ? "var(--red)"
-                      : "rgba(229,9,20,0.3)",
-                    color: "#fff",
-                    border: "none",
-                    fontWeight: 600,
-                    opacity: canInstall ? 1 : 0.6,
-                    cursor: canInstall ? "pointer" : "not-allowed",
-                  }}
-                >
-                  Install Update
-                </button>
+                {isElectron && (
+                  <button
+                    className="btn"
+                    disabled={!canInstall}
+                    onClick={handleInstall}
+                    style={{
+                      background: canInstall
+                        ? "var(--red)"
+                        : "rgba(229,9,20,0.3)",
+                      color: "#fff",
+                      border: "none",
+                      fontWeight: 600,
+                      opacity: canInstall ? 1 : 0.6,
+                      cursor: canInstall ? "pointer" : "not-allowed",
+                    }}
+                  >
+                    Install Update
+                  </button>
+                )}
               </>
             )}
           </div>

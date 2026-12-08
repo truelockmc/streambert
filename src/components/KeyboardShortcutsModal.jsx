@@ -1,5 +1,6 @@
 // Keyboard Shortcuts reference modal
 import { useTranslation, Trans } from "react-i18next";
+import { openExternalUrl } from "../platform/bridge";
 
 export default function KeyboardShortcutsModal({ onClose }) {
   const { t } = useTranslation();
@@ -249,7 +250,7 @@ export default function KeyboardShortcutsModal({ onClose }) {
             href="https://github.com/truelockmc/streambert"
             onClick={(e) => {
               e.preventDefault();
-              window.electron?.openExternal(
+              void openExternalUrl(
                 "https://github.com/truelockmc/streambert",
               );
             }}

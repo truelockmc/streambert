@@ -49,10 +49,13 @@ import {
 import DownloadModal from "../components/DownloadModal";
 import TrailerModal from "../components/TrailerModal";
 import BlockedStatsModal from "../components/BlockedStatsModal";
+import MobileEmbedPlayer from "../components/MobileEmbedPlayer";
+import { resolveHiAnimeCrossPlatform } from "../services/hianimeMobile";
 import { useBlockedStats } from "../utils/useBlockedStats";
 import MediaCard from "../components/MediaCard";
 import {
   storage,
+  isElectron,
   STORAGE_KEYS,
   getFailoverSource,
   setFailoverSource,
@@ -404,19 +407,28 @@ export default function MoviePage({
     setResolveError(null);
     const startTime = storage.get("dlTime_" + progressKey) || 0;
     let mounted = true;
-    window.electron
-      .resolveHiAnime({
-        title,
-        seasonNumber: 1,
-        episodeNumber: 1,
-        isMovie: true,
-        translationType: dubMode,
-      })
+    const resolverPromise = isElectron
+      ? window.electron.resolveHiAnime({
+          title,
+          seasonNumber: 1,
+          episodeNumber: 1,
+          isMovie: true,
+          translationType: dubMode,
+        })
+      : resolveHiAnimeCrossPlatform({
+          title,
+          seasonNumber: 1,
+          episodeNumber: 1,
+          isMovie: true,
+          translationType: dubMode,
+        });
+
+    resolverPromise
       .then((res) => {
         if (!mounted) return;
         if (res?.ok && res.url) {
           clearFailoverSource(epKey);
-          if (res.isDirectMp4 !== undefined) {
+          if (isElectron && res.isDirectMp4 !== undefined) {
             window.electron
               .setPlayerVideo({
                 url: res.url,
@@ -436,6 +448,10 @@ export default function MoviePage({
           } else {
             resolvedPlayerUrlRef.current = res.url;
             setResolvedPlayerUrl(res.url);
+            setM3u8Url(res.url);
+            if (res.subtitle) {
+              setInterceptedSubs([{ url: res.subtitle, lang: "en", label: "Default" }]);
+            }
           }
         } else {
           // HiAnime doesn't have this title → switch to the next source
@@ -1118,37 +1134,78 @@ export default function MoviePage({
                 </button>
               </div>
             )}
-            <webview
-              ref={webviewRef}
-              // A fresh guest per UA mode: loadURL's userAgent override sticks
-              // to the WebContents, so it can't be unset on a reused webview.
-              key={sourceUsesCleanUa(playerSource) ? "ua-clean" : "ua-default"}
-              useragent={
-                sourceUsesCleanUa(playerSource) ? CLEAN_USER_AGENT : undefined
-              }
-              src={
-                pipOpen
-                  ? "about:blank"
-                  : sourceIsAsync(playerSource)
+            {isElectron ? (
+              <webview
+                ref={webviewRef}
+                // A fresh guest per UA mode: loadURL's userAgent override sticks
+                // to the WebContents, so it can't be unset on a reused webview.
+                key={sourceUsesCleanUa(playerSource) ? "ua-clean" : "ua-default"}
+                useragent={
+                  sourceUsesCleanUa(playerSource) ? CLEAN_USER_AGENT : undefined
+                }
+                src={
+                  pipOpen
+                    ? "about:blank"
+                    : sourceIsAsync(playerSource)
+                      ? resolvedPlayerUrl || "about:blank"
+                      : playerDirectUrl || "about:blank"
+                }
+                partition="persist:player"
+                allowpopups="false"
+                sandbox="allow-scripts allow-same-origin allow-forms"
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  border: "none",
+                  visibility:
+                    webviewLoading ||
+                    (sourceIsAsync(playerSource) && !resolvedPlayerUrl)
+                      ? "hidden"
+                      : "visible",
+                }}
+              />
+            ) : (
+              <MobileEmbedPlayer
+                src={
+                  sourceIsAsync(playerSource)
                     ? resolvedPlayerUrl || "about:blank"
                     : playerDirectUrl || "about:blank"
-              }
-              partition="persist:player"
-              allowpopups="false"
-              sandbox="allow-scripts allow-same-origin allow-forms"
-              style={{
-                position: "absolute",
-                inset: 0,
-                width: "100%",
-                height: "100%",
-                border: "none",
-                visibility:
-                  webviewLoading ||
-                  (sourceIsAsync(playerSource) && !resolvedPlayerUrl)
-                    ? "hidden"
-                    : "visible",
-              }}
-            />
+                }
+                title={title}
+                isDirectStream={sourceIsAsync(playerSource)}
+                startTime={storage.get("dlTime_" + progressKey) || 0}
+                subtitles={interceptedSubs}
+                poster={d.backdrop_path ? imgUrl(d.backdrop_path, "w1280") : undefined}
+                onLoadComplete={() => setWebviewLoading(false)}
+                onProgress={(pct, ct, dur) => {
+                  const p = Math.min(Math.floor(pct), 100);
+                  saveProgressRef.current(progressKey, p);
+                  storage.set("dlTime_" + progressKey, Math.floor(ct));
+                  const remaining = dur - ct;
+                  if (
+                    !autoMarkedRef.current &&
+                    remaining <= watchedThreshold &&
+                    remaining >= 0
+                  ) {
+                    autoMarkedRef.current = true;
+                    onMarkWatchedRef.current?.(progressKey);
+                  }
+                }}
+                onStreamError={() => {
+                  if (sourceIsAsync(playerSource)) {
+                    const next = getNextNonAsyncSource(playerSource);
+                    if (next) {
+                      setFailoverSource(`movie_${item.id}_${dubMode}`, next);
+                      resolvedPlayerUrlRef.current = null;
+                      setResolvedPlayerUrl(null);
+                      setPlayerSource(next);
+                    }
+                  }
+                }}
+              />
+            )}
             {/* Left-side overlay button group, flex row, no fixed px offsets */}
             <div className="player-overlay-group">
               <button
@@ -1188,49 +1245,53 @@ export default function MoviePage({
                   {dubMode === "sub" ? t("movie.sub") : t("movie.dub")}
                 </button>
               )}
-              {/* Blocked ads & trackers button */}
-              <button
-                className="player-overlay-btn"
-                onClick={() => {
-                  setShowSourceMenu(false);
-                  setShowBlockedModal(true);
-                }}
-                title={t("movie.blockedAdsTrackers")}
-              >
-                <ShieldBlockIcon />
-                {blockedSession > 0 && (
-                  <span className="player-blocked-badge">{blockedSession}</span>
-                )}
-              </button>
-              {/* Pop-out button*/}
-              <button
-                className="player-overlay-btn"
-                onClick={() => {
-                  if (pipOpen) {
-                    window.electron?.closePipWindow?.();
-                    return;
+              {/* Blocked ads & trackers button (Electron only) */}
+              {isElectron && (
+                <button
+                  className="player-overlay-btn"
+                  onClick={() => {
+                    setShowSourceMenu(false);
+                    setShowBlockedModal(true);
+                  }}
+                  title={t("movie.blockedAdsTrackers")}
+                >
+                  <ShieldBlockIcon />
+                  {blockedSession > 0 && (
+                    <span className="player-blocked-badge">{blockedSession}</span>
+                  )}
+                </button>
+              )}
+              {/* Pop-out button (Electron only) */}
+              {isElectron && (
+                <button
+                  className="player-overlay-btn"
+                  onClick={() => {
+                    if (pipOpen) {
+                      window.electron?.closePipWindow?.();
+                      return;
+                    }
+                    const url = sourceIsAsync(playerSource)
+                      ? resolvedPlayerUrl
+                      : playerDirectUrl;
+                    if (!url) return;
+                    pipUrlRef.current = url;
+                    window.electron?.openPipWindow?.(
+                      url,
+                      item.title,
+                      sourceUsesCleanUa(playerSource) ? CLEAN_USER_AGENT : null,
+                    );
+                  }}
+                  title={pipOpen ? t("movie.closePopout") : t("movie.popOutPlayer")}
+                  disabled={
+                    !pipOpen &&
+                    (webviewLoading ||
+                      !!(sourceIsAsync(playerSource) && !resolvedPlayerUrl))
                   }
-                  const url = sourceIsAsync(playerSource)
-                    ? resolvedPlayerUrl
-                    : playerDirectUrl;
-                  if (!url) return;
-                  pipUrlRef.current = url;
-                  window.electron?.openPipWindow?.(
-                    url,
-                    item.title,
-                    sourceUsesCleanUa(playerSource) ? CLEAN_USER_AGENT : null,
-                  );
-                }}
-                title={pipOpen ? t("movie.closePopout") : t("movie.popOutPlayer")}
-                disabled={
-                  !pipOpen &&
-                  (webviewLoading ||
-                    !!(sourceIsAsync(playerSource) && !resolvedPlayerUrl))
-                }
-                style={pipOpen ? { color: "var(--red)" } : undefined}
-              >
-                <PopOutIcon />
-              </button>
+                  style={pipOpen ? { color: "var(--red)" } : undefined}
+                >
+                  <PopOutIcon />
+                </button>
+              )}
             </div>
             {showSourceMenu && menuPos && (
               <div
