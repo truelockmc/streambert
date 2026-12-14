@@ -685,6 +685,39 @@ body.no-anim *::after {
     color: var(--text3);
 }
 
+.search-filters {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 20px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+}
+
+.search-filter-pill {
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text3);
+    font-family: var(--font-body);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.search-filter-pill:hover {
+    color: var(--text);
+    border-color: var(--text3);
+}
+
+.search-filter-pill.active {
+    background: var(--red-dim);
+    color: var(--red);
+    border-color: var(--red);
+}
+
 .search-results {
     max-height: 480px;
     overflow-y: auto;
@@ -750,6 +783,12 @@ body.no-anim *::after {
     background: rgba(59, 130, 246, 0.15);
     color: #60a5fa;
     border: 1px solid rgba(59, 130, 246, 0.4);
+}
+
+.type-anime {
+    background: rgba(168, 85, 247, 0.15);
+    color: #c084fc;
+    border: 1px solid rgba(168, 85, 247, 0.4);
 }
 
 .search-empty {
