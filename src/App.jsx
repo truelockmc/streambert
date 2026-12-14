@@ -34,7 +34,15 @@ import SearchModal from "./components/SearchModal";
 import SetupScreen from "./components/SetupScreen";
 import CloseConfirmModal from "./components/CloseConfirmModal";
 import UpdateModal from "./components/UpdateModal";
+import { BackIcon, SearchIcon, StreambertLogo } from "./components/Icons";
 import { useGamepadNav } from "./utils/useGamepadNav";
+import { isElectron } from "./utils/storage";
+import {
+  getPlatformAppVersion,
+  showPlatformNotification,
+  subscribeNetworkStatus,
+} from "./platform/bridge";
+import { listMobileDownloads } from "./platform/downloads";
 
 // Lazy-loaded pages: each chunk is only downloaded when the user first visits
 const HomePage = lazy(() => import("./pages/HomePage"));
@@ -132,8 +140,7 @@ export default function App() {
   // On every start, compare the running version against the last-seen version.
   // If they differ the app was just updated -> clear all caches to prevent problems
   useEffect(() => {
-    if (!window.electron?.getAppVersion) return;
-    window.electron.getAppVersion().then((version) => {
+    getPlatformAppVersion().then((version) => {
       const lastVersion = localStorage.getItem("streambert_lastVersion");
       if (lastVersion && lastVersion !== version) {
         clearAppCaches();
@@ -308,26 +315,24 @@ export default function App() {
       // Show in-app result card
       setEpisodeCheckStatus({ entries: newEpisodeEntries });
 
-      // Also fire OS notification
-      if (window.electron?.showNotification) {
-        const names = newEpisodeEntries.map((e) => e.title);
-        const body =
-          names.length === 1
-            ? i18n.t("app.notify.newEpisodeSingle", { name: names[0] })
-            : names.length > 3
-              ? i18n.t("app.notify.newEpisodesMultiMore", {
-                  names: names.slice(0, 3).join(", "),
-                  more: names.length - 3,
-                })
-              : i18n.t("app.notify.newEpisodesMulti", {
-                  names: names.join(", "),
-                });
-        window.electron.showNotification({
-          title: i18n.t("app.notify.newEpisodesTitle"),
-          body,
-          silent: false,
-        });
-      }
+      // Also fire OS notification (Electron or Capacitor LocalNotifications)
+      const names = newEpisodeEntries.map((e) => e.title);
+      const body =
+        names.length === 1
+          ? i18n.t("app.notify.newEpisodeSingle", { name: names[0] })
+          : names.length > 3
+            ? i18n.t("app.notify.newEpisodesMultiMore", {
+                names: names.slice(0, 3).join(", "),
+                more: names.length - 3,
+              })
+            : i18n.t("app.notify.newEpisodesMulti", {
+                names: names.join(", "),
+              });
+      void showPlatformNotification({
+        title: i18n.t("app.notify.newEpisodesTitle"),
+        body,
+        silent: false,
+      });
     }
 
     checkNewEpisodes().catch(() => {
@@ -417,7 +422,25 @@ export default function App() {
 
   // Load persisted downloads on startup + immediately prune missing files
   useEffect(() => {
-    if (!window.electron) return;
+    if (!window.electron) {
+      let mounted = true;
+      listMobileDownloads()
+        .then((list) => {
+          if (mounted && Array.isArray(list)) setDownloads(list);
+        })
+        .catch(() => {});
+      const onMobileAdded = (ev) => {
+        if (ev?.detail) handleDownloadStarted(ev.detail);
+      };
+      window.addEventListener("streambert:mobile-download-added", onMobileAdded);
+      return () => {
+        mounted = false;
+        window.removeEventListener(
+          "streambert:mobile-download-added",
+          onMobileAdded,
+        );
+      };
+    }
     let mounted = true;
     window.electron.getDownloads().then(async (list) => {
       if (!mounted || !Array.isArray(list)) return;
@@ -640,7 +663,11 @@ export default function App() {
     const font = storage.get(STORAGE_KEYS.FONT_SIZE) || "normal";
     const zoomMap = { sm: 0.85, normal: 1, lg: 1.15 };
     const factor = zoomMap[font] ?? 1;
-    if (window.electron?.setZoomFactor) window.electron.setZoomFactor(factor);
+    if (window.electron?.setZoomFactor) {
+      window.electron.setZoomFactor(factor);
+    } else {
+      document.documentElement.style.fontSize = `${Math.round(16 * factor)}px`;
+    }
     // Compact mode
     const compact = !!storage.get(STORAGE_KEYS.COMPACT_MODE);
     document.body.classList.toggle("compact-mode", compact);
@@ -649,14 +676,7 @@ export default function App() {
     document.body.classList.toggle("no-anim", noAnim);
   }, []);
   useEffect(() => {
-    const goOnline = () => setOffline(false);
-    const goOffline = () => setOffline(true);
-    window.addEventListener("online", goOnline);
-    window.addEventListener("offline", goOffline);
-    return () => {
-      window.removeEventListener("online", goOnline);
-      window.removeEventListener("offline", goOffline);
-    };
+    return subscribeNetworkStatus(setOffline);
   }, []);
 
   // ── Navigation ────────────────────────────────────────────────────────────
@@ -1018,6 +1038,42 @@ export default function App() {
         />
 
         <div className="main">
+          {!isElectron && (
+            <header className="mobile-topbar">
+              <div className="mobile-topbar__left">
+                {navStack.length > 0 ? (
+                  <button
+                    type="button"
+                    className="mobile-topbar__btn"
+                    onClick={navigateBack}
+                    aria-label="Back"
+                  >
+                    <BackIcon />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="mobile-topbar__brand"
+                    onClick={() => navigate("home")}
+                    aria-label="Streambert Home"
+                  >
+                    <StreambertLogo />
+                    <span>STREAMBERT</span>
+                  </button>
+                )}
+              </div>
+              <div className="mobile-topbar__right">
+                <button
+                  type="button"
+                  className="mobile-topbar__btn"
+                  onClick={() => setShowSearch(true)}
+                  aria-label="Search"
+                >
+                  <SearchIcon />
+                </button>
+              </div>
+            </header>
+          )}
           {/* ── API key status banner ── */}
           {/* Suspense boundary: lazy page chunks are fetched on first visit */}
           {apiKeyStatus === "invalid_token" && (

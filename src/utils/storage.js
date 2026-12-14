@@ -1,4 +1,12 @@
-// localStorage-based persistence (works in both Vite dev and prod)
+// localStorage-based persistence (works in Electron, Capacitor iOS, and Web)
+import {
+  clearAllPreferences,
+  mirrorRemoveFromPreferences,
+  mirrorSetToPreferences,
+  platformSecureGet,
+  platformSecureSet,
+} from "../platform/storage";
+import { isCapacitorNative, isIOSEnv } from "../platform/env";
 
 const PREFIX = "streambert_";
 
@@ -19,12 +27,15 @@ export const storage = {
   },
   set(key, value) {
     try {
-      localStorage.setItem(PREFIX + key, JSON.stringify(value));
+      const serialized = JSON.stringify(value);
+      localStorage.setItem(PREFIX + key, serialized);
+      mirrorSetToPreferences(PREFIX + key, serialized);
     } catch {}
   },
   remove(key) {
     try {
       localStorage.removeItem(PREFIX + key);
+      mirrorRemoveFromPreferences(PREFIX + key);
     } catch {}
   },
   // Remove all streambert_ keys (used by reset)
@@ -33,6 +44,7 @@ export const storage = {
       Object.keys(localStorage)
         .filter((k) => k.startsWith(PREFIX))
         .forEach((k) => localStorage.removeItem(k));
+      void clearAllPreferences();
     } catch {}
   },
 };
@@ -144,6 +156,12 @@ export const clearFailoverSource = (epKey) => {
 /** True when running inside Electron (contextBridge exposed). */
 export const isElectron = typeof window !== "undefined" && !!window.electron;
 
+/** True when running inside Capacitor native container (iOS/Android). */
+export const isCapacitor = isCapacitorNative();
+
+/** True when running on iOS (Capacitor or mobile Safari). */
+export const isIOS = isIOSEnv();
+
 /** Format a byte count into a human-readable string. */
 export function formatBytes(bytes) {
   if (bytes === null || bytes === undefined) return "…";
@@ -165,20 +183,15 @@ export function formatBytes(bytes) {
 //   "subdlApiKey" - SubDL API key
 //   "wyzieApiKey" - Wyzie API key
 
-const _isElectronSecure =
-  typeof window !== "undefined" && !!window.electron?.secureGet;
-
 export const secureStorage = {
-  /** Read an encrypted value. Returns null if not set. */
+  /** Read a sensitive value from Electron safeStorage or Capacitor Preferences. */
   async get(key) {
-    if (!_isElectronSecure) return null;
-    return window.electron.secureGet(key);
+    return platformSecureGet(key);
   },
 
-  /** Write an encrypted value. Pass null/empty to delete. */
+  /** Write or delete a sensitive value across Electron and Capacitor iOS. */
   async set(key, value) {
-    if (!_isElectronSecure) return;
-    return window.electron.secureSet(key, value ?? "");
+    return platformSecureSet(key, value ?? "");
   },
 };
 

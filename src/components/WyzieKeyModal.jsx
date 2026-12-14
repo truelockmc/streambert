@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { secureStorage, STORAGE_KEYS } from "../utils/storage";
+import { secureStorage, STORAGE_KEYS, isElectron } from "../utils/storage";
+import { openExternalUrl } from "../platform/bridge";
+import { validateWyzieKeyCrossPlatform } from "../services/subtitlesMobile";
 
 export default function WyzieKeyModal({ onDone, onSkip }) {
   const [manualKey, setManualKey] = useState("");
   const [phase, setPhase] = useState("prompt");
   const [errorMsg, setErrorMsg] = useState("");
-
-  const isElectron = typeof window !== "undefined" && !!window.electron;
 
   const saveAndFinish = async (key) => {
     await secureStorage.set(STORAGE_KEYS.WYZIE_API_KEY, key.trim());
@@ -20,9 +20,7 @@ export default function WyzieKeyModal({ onDone, onSkip }) {
     setPhase("validating");
     setErrorMsg("");
     try {
-      const res = isElectron
-        ? await window.electron.wyzieValidateKey(key)
-        : { ok: true };
+      const res = await validateWyzieKeyCrossPlatform(key);
       if (res.ok) {
         await saveAndFinish(key);
       } else {
@@ -36,7 +34,11 @@ export default function WyzieKeyModal({ onDone, onSkip }) {
   };
 
   const handleRedeem = async () => {
-    if (!isElectron) return;
+    if (!isElectron) {
+      await openExternalUrl("https://sub.wyzie.io/redeem");
+      setPhase("manual");
+      return;
+    }
     setPhase("redeeming");
     setErrorMsg("");
     try {

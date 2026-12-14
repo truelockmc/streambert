@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { CloseIcon, ExternalLinkIcon } from "./Icons";
-import { storage } from "../utils/storage";
+import { storage, isElectron } from "../utils/storage";
+import { openExternalUrl } from "../platform/bridge";
 
 export const DEFAULT_INVIDIOUS_BASE = "https://inv.nadeko.net";
 
@@ -104,10 +105,14 @@ export default function TrailerModal({ trailerKey, title, onClose }) {
   const openInBrowser = () => {
     const preferred = getInvidiousBase();
     const url = `${preferred}/watch?v=${trailerKey}`;
-    window.electron?.openExternal(url);
+    void openExternalUrl(url);
   };
 
   useEffect(() => {
+    if (!isElectron) {
+      if (currentSrc) setStatusMsg(null);
+      return;
+    }
     const wv = webviewRef.current;
     if (!wv || !currentSrc) return;
 
@@ -219,23 +224,41 @@ export default function TrailerModal({ trailerKey, title, onClose }) {
             </div>
           )}
 
-          {currentSrc && (
-            <webview
-              ref={webviewRef}
-              src={currentSrc}
-              partition="persist:trailer"
-              allowpopups="false"
-              style={{
-                position: "absolute",
-                inset: 0,
-                width: "100%",
-                height: "100%",
-                border: "none",
-                opacity: statusMsg ? 0 : 1,
-                transition: "opacity 0.2s",
-              }}
-            />
-          )}
+          {currentSrc &&
+            (isElectron ? (
+              <webview
+                ref={webviewRef}
+                src={currentSrc}
+                partition="persist:trailer"
+                allowpopups="false"
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  border: "none",
+                  opacity: statusMsg ? 0 : 1,
+                  transition: "opacity 0.2s",
+                }}
+              />
+            ) : (
+              <iframe
+                src={currentSrc}
+                title={`${title} Trailer`}
+                allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                allowFullScreen
+                referrerPolicy="no-referrer"
+                onLoad={() => setStatusMsg(null)}
+                onError={tryNextInstance}
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  border: "none",
+                }}
+              />
+            ))}
         </div>
       </div>
     </div>

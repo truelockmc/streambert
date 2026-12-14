@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { imgUrl } from "../utils/api";
+import { isElectron } from "../utils/storage";
 import { useSeasonalEvent } from "../components/seasonalEvents.jsx";
 import {
   StreambertLogo,
@@ -113,27 +114,40 @@ export default function Sidebar({
       </div>
 
       {canGoBack && (
-        <SideBtn onClick={onBack} icon={<BackIcon />} label="Back (Ctrl+Z)" />
+        <SideBtn
+          onClick={onBack}
+          icon={<BackIcon />}
+          label="Back (Ctrl+Z)"
+          shortLabel="Back"
+        />
       )}
 
-      <SideBtn onClick={onSearch} icon={<SearchIcon />} label="Search  (⌘F)" />
+      <SideBtn
+        onClick={onSearch}
+        icon={<SearchIcon />}
+        label="Search  (⌘F)"
+        shortLabel="Search"
+      />
       <SideBtn
         active={page === "home"}
         onClick={() => onNavigate("home")}
         icon={<HomeIcon />}
         label="Home"
+        shortLabel="Home"
       />
       <SideBtn
         active={page === "history"}
         onClick={() => onNavigate("history")}
         icon={<HistoryIcon />}
         label="Library & History"
+        shortLabel="Library"
       />
       <SideBtn
         active={page === "downloads"}
         onClick={() => onNavigate("downloads")}
         icon={<DownloadsQueueIcon />}
         label="Downloads"
+        shortLabel="Offline"
         badge={activeDownloads > 0 ? activeDownloads : null}
       />
 
@@ -217,39 +231,46 @@ export default function Sidebar({
       )}
 
       <div className="sidebar-bottom">
-        <SideBtn
-          onClick={onShowShortcuts}
-          icon={<HelpIcon />}
-          label="Help & Shortcuts (?)"
-        />
+        {isElectron && (
+          <SideBtn
+            onClick={onShowShortcuts}
+            icon={<HelpIcon />}
+            label="Help & Shortcuts (?)"
+          />
+        )}
         <SideBtn
           active={page === "settings"}
           onClick={() => onNavigate("settings")}
           icon={<SettingsIcon />}
           label="Settings"
+          shortLabel="Settings"
         />
-        <button
-          className="sidebar-btn"
-          onClick={() => window.electron?.quitApp?.()}
-          title="Quit App"
-          style={{ color: "#e53e3e", marginTop: 4 }}
-        >
-          <QuitIcon />
-          <span className="tooltip">Quit App</span>
-        </button>
+        {isElectron && (
+          <button
+            className="sidebar-btn"
+            onClick={() => window.electron?.quitApp?.()}
+            title="Quit App"
+            style={{ color: "#e53e3e", marginTop: 4 }}
+          >
+            <QuitIcon />
+            <span className="tooltip">Quit App</span>
+          </button>
+        )}
       </div>
     </div>
   );
 }
 
-function SideBtn({ active, onClick, icon, label, badge }) {
+function SideBtn({ active, onClick, icon, label, shortLabel, badge }) {
   return (
     <button
       className={`sidebar-btn ${active ? "active" : ""}`}
       onClick={onClick}
       style={{ position: "relative" }}
+      aria-label={label}
     >
       {icon}
+      <span className="mobile-tab-label">{shortLabel || label}</span>
       <span className="tooltip">{label}</span>
       {badge && (
         <span

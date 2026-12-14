@@ -13,6 +13,15 @@ import {
   sourceBadgeStyle,
   sourceBadgeLabel,
 } from "../utils/subtitles";
+import { openExternalUrl } from "../platform/bridge";
+import {
+  fetchSubtitleAsVtt,
+  searchSubtitlesCrossPlatform,
+} from "../services/subtitlesMobile";
+import {
+  isDirectDownloadableMediaUrl,
+  startMobileMediaDownload,
+} from "../platform/downloads";
 
 // ── Subtitle Browser (standalone component to avoid re-mount on parent re-render) ──
 export function SubtitleBrowser({
@@ -37,7 +46,7 @@ export function SubtitleBrowser({
     setBrowsing(true);
     setBrowseError(null);
     try {
-      const res = await window.electron.searchSubtitles({
+      const res = await searchSubtitlesCrossPlatform({
         tmdbId,
         mediaType,
         season,
@@ -437,7 +446,7 @@ export default function DownloadModal({
   const [selectedSubs, setSelectedSubs] = useState([]);
   const [showBrowser, setShowBrowser] = useState(false);
 
-  const canSearchOS = isElectron && !!tmdbId;
+  const canSearchOS = !!tmdbId;
 
   const ua = navigator.userAgent.toLowerCase();
   const binaryHint = ua.includes("win")
@@ -470,7 +479,7 @@ export default function DownloadModal({
       setSubResults(null);
       setSelectedSubs([]);
       try {
-        const res = await window.electron.searchSubtitles({
+        const res = await searchSubtitlesCrossPlatform({
           tmdbId,
           mediaType,
           season,
@@ -630,8 +639,52 @@ export default function DownloadModal({
     }
   };
 
-  // ── No download path ───────────────────────────────────────────────────────
-  if (!downloadPath || settingPath) {
+  const [manualMediaUrl, setManualMediaUrl] = useState("");
+
+  const handleMobileDownload = async () => {
+    const targetUrl = (manualMediaUrl || m3u8Url || "").trim();
+    if (!targetUrl) return;
+    if (!isDirectDownloadableMediaUrl(targetUrl)) {
+      setDownloadStatus(
+        "iOS cannot mux HLS (.m3u8) streams with ffmpeg. Provide a direct .mp4/.m4v/.mov file URL or import a local video in Offline.",
+      );
+      return;
+    }
+    setDownloadStatus("starting");
+    try {
+      let subtitleVtt = null;
+      let subtitleLang = null;
+      if (subEnabled && selectedSubs.length > 0) {
+        const fetched = await fetchSubtitleAsVtt(selectedSubs[0]);
+        if (fetched.ok && fetched.vtt) {
+          subtitleVtt = fetched.vtt;
+          subtitleLang = selectedSubs[0].language || defaultLang;
+        }
+      }
+      const entry = await startMobileMediaDownload({
+        url: targetUrl,
+        name: mediaName,
+        mediaId,
+        mediaType,
+        season,
+        episode,
+        posterPath: posterPath || null,
+        tmdbId: tmdbId || mediaId || null,
+        subtitleVtt,
+        subtitleLang,
+        onProgress: (updated) => {
+          onDownloadStarted?.(updated);
+        },
+      });
+      onDownloadStarted?.(entry);
+      setDownloadStatus("ok");
+    } catch (err) {
+      setDownloadStatus(err?.message || "Mobile download failed");
+    }
+  };
+
+  // ── No download path (desktop only) ───────────────────────────────────────
+  if (isElectron && (!downloadPath || settingPath)) {
     return (
       <div className="modal-backdrop" onClick={onClose}>
         <div className="download-modal" onClick={(e) => e.stopPropagation()}>
@@ -744,7 +797,7 @@ export default function DownloadModal({
             </button>
           </div>
 
-          {!m3u8Url && (
+          {!m3u8Url && isElectron && (
             <div className="download-waiting">
               <div
                 className="spinner"
@@ -754,7 +807,45 @@ export default function DownloadModal({
             </div>
           )}
 
-          {m3u8Url && (
+          {!isElectron && (
+            <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
+              <div style={{ fontSize: 13, color: "var(--text2)", lineHeight: 1.5 }}>
+                iOS offline saving supports direct <code>.mp4</code> / <code>.m4v</code> / <code>.mov</code> media URLs stored inside your app Documents folder. HLS <code>.m3u8</code> muxing (<code>yt-dlp</code>/<code>ffmpeg</code>) is desktop-only.
+              </div>
+              <input
+                className="apikey-input"
+                style={{ width: "100%", marginBottom: 0 }}
+                placeholder="https://example.com/video.mp4"
+                value={manualMediaUrl || m3u8Url || ""}
+                onChange={(e) => setManualMediaUrl(e.target.value)}
+              />
+              <button
+                className="btn btn-primary"
+                onClick={handleMobileDownload}
+                disabled={downloadStatus === "starting" || !(manualMediaUrl || m3u8Url)}
+                style={{ justifyContent: "center" }}
+              >
+                <DownloadIcon />
+                {downloadStatus === "starting"
+                  ? "Saving to iOS Documents…"
+                  : "Save Video for Offline Playback"}
+              </button>
+              {downloadStatus === "ok" && (
+                <div className="download-success" style={{ fontSize: 13 }}>
+                  Saved to Offline library!
+                </div>
+              )}
+              {downloadStatus &&
+                downloadStatus !== "ok" &&
+                downloadStatus !== "starting" && (
+                  <div className="download-error" style={{ fontSize: 12 }}>
+                    {downloadStatus}
+                  </div>
+                )}
+            </div>
+          )}
+
+          {m3u8Url && isElectron && (
             <>
               <div className="download-url-block">
                 <div className="download-url-label">
@@ -1153,8 +1244,7 @@ export default function DownloadModal({
                               href="#"
                               onClick={(e) => {
                                 e.preventDefault();
-                                isElectron &&
-                                  window.electron.openExternal(releaseUrl);
+                                void openExternalUrl(releaseUrl);
                               }}
                             />
                           ),
