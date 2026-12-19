@@ -814,6 +814,14 @@ if (!gotTheLock) {
 
   app.whenReady().then(() => {
     _bench("app ready");
+    // Use DNS over HTTPS so ISP DNS blocking/poisoning of TMDB does not break the app.
+    app.configureHostResolver({
+      secureDnsMode: "automatic",
+      secureDnsServers: [
+        "https://cloudflare-dns.com/dns-query",
+        "https://dns.google/dns-query",
+      ],
+    });
     createWindow();
   });
   app.on("window-all-closed", () => app.quit());

@@ -1,6 +1,16 @@
 const TMDB_BASE = "https://api.themoviedb.org/3";
 const IMG_BASE = "https://image.tmdb.org/t/p";
 
+export async function fetchWithRetry(url, options) {
+  try {
+    return await fetch(url, options);
+  } catch (err) {
+    if (err.name === "AbortError") throw err;
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    return fetch(url, options);
+  }
+}
+
 // ── TMDB metadata language ────────────────────────────────────────────────────
 // Read lazily from localStorage so it always reflects the current setting.
 // Falls back to "en-US".
@@ -79,7 +89,7 @@ export const tmdbFetch = async (path, apiKey) => {
 
   let res;
   try {
-    res = await fetch(`${TMDB_BASE}${localizedPath}`, {
+    res = await fetchWithRetry(`${TMDB_BASE}${localizedPath}`, {
       headers: { Authorization: `Bearer ${apiKey}` },
     });
   } catch {
