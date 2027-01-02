@@ -823,7 +823,17 @@
     "remove": "",
     "hint": ""
   },
+  "audioSync": {
+    "title": "Audio-Sync",
+    "reset": "Zurücksetzen",
+    "inSync": "Nach rechts, wenn der Ton zu früh kommt, nach links, wenn er zu spät kommt.",
+    "later": "Ton wird {{ms}} ms später abgespielt",
+    "earlier": "Ton wird {{ms}} ms früher abgespielt",
+    "unsupported": "Dieser Player erlaubt keine Tonverzögerung. Versuche eine andere Quelle.",
+    "shortcut": "Tastenkürzel im Player: Alt + ↑ / ↓"
+  },
   "shortcuts": {
+    "adjustAudioSync": "Audio-Synchronisation anpassen (Player fokussiert)",
     "title": "",
     "openSearch": "",
     "searchOnPage": "",

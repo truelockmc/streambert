@@ -40,6 +40,7 @@ const _bench = (label) =>
 // -- Sub-modules ---------------------------------------------------------------
 const blockStats = require("./src/ipc/blockStats");
 const siteTweaks = require("./src/ipc/siteTweaks");
+const avSync = require("./src/ipc/avSync");
 const storageIpc = require("./src/ipc/storage");
 const downloadsIpc = require("./src/ipc/downloads");
 const subtitlesIpc = require("./src/ipc/subtitles");
@@ -563,6 +564,7 @@ function createWindow() {
         wc.once("destroyed", () => playerWcIds.delete(wc.id));
         // Per-site CSS (e.g. show only the player on KinoHub)
         siteTweaks.attach(wc);
+        avSync.attach(wc);
       }
     } catch {}
 
@@ -624,6 +626,7 @@ hianimeIpc.register();
 playerIpc.register(getMainWindow, {
   writeSecretMigration: storageIpc.writeSecretMigration,
 });
+avSync.register(getMainWindow);
 blockStats.init(getMainWindow);
 discordRpc.register(ipcMain);
 
@@ -739,6 +742,7 @@ ipcMain.handle("open-pip-window", (_, { url, title, userAgent }) => {
   // Block all popup windows from the streaming site and any nested frames
   installPopupHandler(pipWindow.webContents);
   siteTweaks.attach(pipWindow.webContents);
+  avSync.attach(pipWindow.webContents);
 
   // If the site uses <webview> elements (unlikely but safe), block there too
   pipWindow.webContents.on("did-attach-webview", (_, wc) => {

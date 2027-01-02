@@ -119,6 +119,14 @@ contextBridge.exposeInMainWorld("electron", {
   clearAppCache: () => ipcRenderer.invoke("clear-app-cache"),
   queryVideoProgress: (webContentsId) =>
     ipcRenderer.invoke("query-video-progress", webContentsId),
+  // Audio/video sync offset in ms (positive = audio plays later)
+  setAvSync: (ms) => ipcRenderer.invoke("set-av-sync", ms),
+  getAvSyncStatus: () => ipcRenderer.invoke("get-av-sync-status"),
+  onAvSyncChanged: (cb) => {
+    const h = (_, ms) => cb(ms);
+    ipcRenderer.on("av-sync-changed", h);
+    return () => ipcRenderer.removeListener("av-sync-changed", h);
+  },
   clearWatchData: () => ipcRenderer.invoke("clear-watch-data"),
   deleteAllDownloads: () => ipcRenderer.invoke("delete-all-downloads"),
   resetApp: () => ipcRenderer.invoke("reset-app"),

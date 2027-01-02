@@ -823,7 +823,17 @@
     "remove": "Remove",
     "hint": "Search for movies and series  ·  <kbd>ESC</kbd> to close"
   },
+  "audioSync": {
+    "title": "Audio sync",
+    "reset": "Reset",
+    "inSync": "Move right if you hear the sound too early, left if you hear it too late.",
+    "later": "Audio plays {{ms}} ms later",
+    "earlier": "Audio plays {{ms}} ms earlier",
+    "unsupported": "This player doesn't allow delaying the audio. Try another source.",
+    "shortcut": "Shortcut in the player: Alt + ↑ / ↓"
+  },
   "shortcuts": {
+    "adjustAudioSync": "Adjust audio sync (player focused)",
     "title": "KEYBOARD SHORTCUTS",
     "openSearch": "Open search",
     "searchOnPage": "Search on a page",

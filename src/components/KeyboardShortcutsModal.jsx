@@ -9,6 +9,7 @@ export default function KeyboardShortcutsModal({ onClose }) {
     { keys: ["Esc"], desc: t("shortcuts.closeSearch") },
     { keys: ["Ctrl", "Z"], desc: t("shortcuts.navigateBack") },
     { keys: ["Ctrl", "R"], desc: t("shortcuts.reloadApp") },
+    { keys: ["Alt", "↑ / ↓"], desc: t("shortcuts.adjustAudioSync") },
     { keys: ["?"], desc: t("shortcuts.showOverview") },
   ];
 

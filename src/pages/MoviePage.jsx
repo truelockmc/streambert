@@ -75,6 +75,7 @@ import {
 import { useSourceId } from "../utils/useSourceId";
 import { setPlayerGamepadActive } from "../utils/gamepadPlayerState";
 import HiAnimeLoader from "../components/HiAnimeLoader";
+import AudioSyncControl from "../components/AudioSyncControl";
 import { useTranslation } from "react-i18next";
 import i18n from "../i18n";
 
@@ -1202,6 +1203,11 @@ export default function MoviePage({
                   <span className="player-blocked-badge">{blockedSession}</span>
                 )}
               </button>
+              {/* Audio/video sync */}
+              <AudioSyncControl
+                syncKey={`movie_${item.id}_${playerSource}`}
+                onOpen={() => setShowSourceMenu(false)}
+              />
               {/* Pop-out button*/}
               <button
                 className="player-overlay-btn"
