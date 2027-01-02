@@ -102,6 +102,8 @@ export const STORAGE_KEYS = {
   DISCORD_RPC_SHOW_COVER: "discordRpcShowCover",
   DISCORD_RPC_SHOW_TIMESTAMP: "discordRpcShowTimestamp",
   DISCORD_RPC_SHOW_BUTTON: "discordRpcShowButton",
+  // Audio sync offsets in ms. Shape: { [`${type}_${id}_${source}`]: ms }
+  AUDIO_SYNC_OFFSETS: "audioSyncOffsets",
   // Controller / gamepad navigation
   GAMEPAD_ENABLED: "gamepadEnabled",
 };

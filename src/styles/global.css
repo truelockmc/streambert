@@ -4057,3 +4057,46 @@ html[data-win-titlebar][data-maximized] .main {
 .episode-check-item:hover {
     color: var(--text) !important;
 }
+
+/* ── Audio sync panel ──────────────────────────────────────────────────── */
+.audio-sync {
+    padding: 14px;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--text);
+}
+
+.audio-sync input[type="range"] {
+    width: 100%;
+    accent-color: var(--red);
+    cursor: pointer;
+}
+
+.audio-sync__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.audio-sync__row .btn {
+    flex: 1;
+    justify-content: center;
+    padding: 6px 8px;
+    font-size: 12px;
+}
+
+.audio-sync__value {
+    font-variant-numeric: tabular-nums;
+    color: var(--text2);
+}
+
+.audio-sync__hint {
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--text3);
+}
+
+.audio-sync__hint--warn {
+    color: #fbbf24;
+}

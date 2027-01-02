@@ -86,6 +86,7 @@ import {
 import { useSourceId } from "../utils/useSourceId";
 import { setPlayerGamepadActive } from "../utils/gamepadPlayerState";
 import HiAnimeLoader from "../components/HiAnimeLoader";
+import AudioSyncControl from "../components/AudioSyncControl";
 
 // ── Partial-circle progress icon (cached per pct tier) ───────────────────────
 // Uses a single SVG arc. Three instances (25/50/75)
@@ -2320,6 +2321,11 @@ export default function TVPage({
                       </span>
                     )}
                   </button>
+                  {/* Audio/video sync */}
+                  <AudioSyncControl
+                    syncKey={`tv_${item.id}_${playerSource}`}
+                    onOpen={() => setShowSourceMenu(false)}
+                  />
                   {/* Pop-out button */}
                   <button
                     className="player-overlay-btn"

@@ -362,6 +362,23 @@ export const PopOutIcon = ({ size = 16 }) => (
   </svg>
 );
 
+export const AudioSyncIcon = ({ size = 16 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M10 5L6 9H2v6h4l4 4z" />
+    <circle cx="17.5" cy="12" r="4.5" />
+    <path d="M17.5 9.8V12l1.4 1" />
+  </svg>
+);
+
 export const CastIcon = ({ size = 20 }) => (
   <svg
     width={size}
